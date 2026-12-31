@@ -17,10 +17,14 @@ export interface EnvironmentStrategy {
   runPolicy(env: EnvReader): RunPolicy;
 }
 
+// WORKERS can be a number ("4"), a percentage of the CPU ("50%"), or not set.
 function workersOverride(env: EnvReader): number | string | undefined {
-  const raw = env.optional('WORKERS');
-  if (raw === undefined) return undefined;
-  return /^\d+%$/.test(raw) ? raw : env.int('WORKERS', undefined, { min: 1 });
+  const workers = env.optional('WORKERS');
+  if (workers === undefined) return undefined;
+
+  const isPercentage = /^\d+%$/.test(workers);
+  if (isPercentage) return workers;
+  return env.int('WORKERS', undefined, { min: 1 });
 }
 
 // No retries locally - a flaky test should be noticed, not hidden.

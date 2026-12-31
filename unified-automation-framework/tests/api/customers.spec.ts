@@ -1,30 +1,46 @@
+import type { ApiResponse } from '@framework/api/api-response';
 import { Schema } from '@framework/app/shoplite/api/schemas';
 import { aCustomer, uniqueEmail } from '@framework/data/builders/customer.builder';
-import { Email } from '@framework/data/value-objects/email';
 import { expect, test } from '@framework/fixtures/api.fixtures';
+
+// aCustomer().build() makes a customer with a random name, a unique email and a valid password.
+// The customerAccount fixture goes further: that customer is already registered and logged in.
+
+// Checks a request that must fail: status code and error code.
+function expectError(response: ApiResponse, status: number, code: string) {
+  expect(response).toHaveStatus(status);
+  expect(response.error.code).toBe(code);
+}
 
 test.describe('Customers API', { tag: ['@api', '@customers'] }, () => {
   test('API-CUSTOMER-001 create a customer', { tag: '@smoke' }, async ({ api, shopApi, cleanup }) => {
+    // The email is sent in upper case on purpose.
     const data = aCustomer().withEmail(uniqueEmail().toUpperCase()).withPhone('+1 555 010 0199').build();
 
-    const response = await api.customers.register(data);
-    if (response.status === 201) {
-      cleanup.add('delete registered customer', async () => shopApi.deleteCustomer(await shopApi.logIn(data.email, data.password)));
-    }
-
-    expect(response).toHaveStatus(201);
-    expect(response).toMatchSchema(Schema.customer);
-    const customer = response.body;
-    expect(customer).toMatchObject({
-      email: Email.of(data.email).value, // stored normalised
-      firstName: data.firstName,
-      lastName: data.lastName,
-      phone: data.phone,
+    // After the test, log in as this customer and delete it.
+    cleanup.add('delete registered customer', async () => {
+      const session = await shopApi.logIn(data.email, data.password);
+      await shopApi.deleteCustomer(session);
     });
-    expect(customer.createdAt).toBe(customer.updatedAt);
-    expect(response.header('location')).toBe(`/api/customers/${customer.id}`);
 
-    await test.step('The new credentials can log in', async () => {
+    // POST /customers
+    const response = await api.customers.register(data);
+    const customer = response.body;
+
+    await test.step('The customer is created with the data we sent', () => {
+      expect(response).toHaveStatus(201);
+      expect(response).toMatchSchema(Schema.customer);
+      expect(customer).toMatchObject({
+        email: data.email.toLowerCase(), // saved in lower case
+        firstName: data.firstName,
+        lastName: data.lastName,
+        phone: data.phone,
+      });
+      expect(customer.createdAt).toBe(customer.updatedAt);
+      expect(response.header('location')).toBe(`/api/customers/${customer.id}`);
+    });
+
+    await test.step('The new customer can log in', async () => {
       const login = await api.auth.login({ email: data.email, password: data.password });
       expect(login).toHaveStatus(200);
       expect(login).toMatchSchema(Schema.authSession);
@@ -34,134 +50,138 @@ test.describe('Customers API', { tag: ['@api', '@customers'] }, () => {
 
   test('API-CUSTOMER-002 retrieve the logged-in customer', async ({ api, customerAccount }) => {
     const { session } = customerAccount;
-    const asCustomer = api.as(session);
 
-    const byId = await asCustomer.customers.get(session.customer.id);
+    // GET /customers/{id}
+    const byId = await api.as(session).customers.get(session.customer.id);
     expect(byId).toHaveStatus(200);
     expect(byId).toMatchSchema(Schema.customer);
     expect(byId.body).toEqual(session.customer);
 
-    const me = await asCustomer.auth.me();
+    // GET /auth/me returns the same customer.
+    const me = await api.as(session).auth.me();
     expect(me).toHaveStatus(200);
     expect(me.body).toEqual(byId.body);
   });
 
   test('API-CUSTOMER-003 update a customer with PUT and PATCH', async ({ api, customerAccount }) => {
-    const { session } = customerAccount;
-    const asCustomer = api.as(session);
-    const id = session.customer.id;
+    const { customer } = customerAccount.session;
+    const customersApi = api.as(customerAccount.session).customers;
+    const phone = '+44 20 7946 0000';
 
-    const replaced = await test.step('PUT replaces the whole profile', async () => {
-      const response = await asCustomer.customers.replace(id, { firstName: 'Grace', lastName: 'Hopper', phone: '+44 20 7946 0000' });
+    await test.step('PUT replaces the whole profile', async () => {
+      const response = await customersApi.replace(customer.id, { firstName: 'Grace', lastName: 'Hopper', phone });
       expect(response).toHaveStatus(200);
       expect(response).toMatchSchema(Schema.customer);
-      expect(response.body).toMatchObject({ firstName: 'Grace', lastName: 'Hopper', phone: '+44 20 7946 0000', email: session.customer.email });
-      expect(Date.parse(response.body.updatedAt)).toBeGreaterThan(Date.parse(session.customer.updatedAt));
-      return response.body;
+      expect(response.body).toMatchObject({ firstName: 'Grace', lastName: 'Hopper', phone, email: customer.email });
+
+      // The "last updated" time is later than before.
+      const before = Date.parse(customer.updatedAt);
+      const after = Date.parse(response.body.updatedAt);
+      expect(after).toBeGreaterThan(before);
     });
 
-    await test.step('PATCH changes only the fields sent', async () => {
-      const response = await asCustomer.customers.update(id, { lastName: 'Hopper-Murray' });
+    await test.step('PATCH changes only the last name', async () => {
+      const response = await customersApi.update(customer.id, { lastName: 'Hopper-Murray' });
       expect(response).toHaveStatus(200);
-      expect(response.body).toMatchObject({ firstName: 'Grace', lastName: 'Hopper-Murray', phone: replaced.phone });
+      expect(response.body).toMatchObject({ firstName: 'Grace', lastName: 'Hopper-Murray', phone });
     });
 
-    await test.step('PUT without a phone clears it - full replacement semantics', async () => {
-      const response = await asCustomer.customers.replace(id, { firstName: 'Grace', lastName: 'Hopper' });
+    await test.step('PUT without a phone removes the phone', async () => {
+      const response = await customersApi.replace(customer.id, { firstName: 'Grace', lastName: 'Hopper' });
       expect(response).toHaveStatus(200);
       expect(response.body.phone).toBeNull();
     });
 
-    await test.step('Email cannot be changed through the profile endpoint', async () => {
-      const response = await asCustomer.customers.update(id, { email: uniqueEmail() });
-      expect(response).toHaveStatus(400);
-      expect(response.error.code).toBe('VALIDATION_ERROR');
-      expect((await asCustomer.customers.get(id)).body.email).toBe(session.customer.email);
+    await test.step('The email cannot be changed', async () => {
+      const response = await customersApi.update(customer.id, { email: uniqueEmail() });
+      expectError(response, 400, 'VALIDATION_ERROR');
+
+      const saved = await customersApi.get(customer.id);
+      expect(saved.body.email).toBe(customer.email);
     });
   });
 
-  const invalidRegistrations: Array<{ name: string; change: (data: Record<string, unknown>) => void; fields: string[] }> = [
-    { name: 'missing first name', change: (d) => delete d.firstName, fields: ['firstName'] },
-    { name: 'malformed email', change: (d) => (d.email = 'not-an-email'), fields: ['email'] },
-    { name: 'password without a digit', change: (d) => (d.password = 'onlyletters'), fields: ['password'] },
-    { name: 'password shorter than 8 characters', change: (d) => (d.password = 'ab1'), fields: ['password'] },
-    { name: 'invalid phone number', change: (d) => (d.phone = 'call me'), fields: ['phone'] },
-    {
-      name: 'empty body',
-      change: (d) => Object.keys(d).forEach((key) => delete d[key]),
-      fields: ['firstName', 'lastName', 'email', 'password'],
-    },
+  // DATA-DRIVEN TEST: the loop creates one test for each row.
+  // Each row changes a valid customer to an invalid one. undefined means the field is not sent.
+  const nothing = { firstName: undefined, lastName: undefined, email: undefined, password: undefined };
+  const invalidCustomers = [
+    { name: 'missing first name', change: { firstName: undefined }, wrongFields: ['firstName'] },
+    { name: 'malformed email', change: { email: 'not-an-email' }, wrongFields: ['email'] },
+    { name: 'password without a digit', change: { password: 'onlyletters' }, wrongFields: ['password'] },
+    { name: 'password shorter than 8 characters', change: { password: 'ab1' }, wrongFields: ['password'] },
+    { name: 'invalid phone number', change: { phone: 'call me' }, wrongFields: ['phone'] },
+    { name: 'empty body', change: nothing, wrongFields: ['email', 'firstName', 'lastName', 'password'] },
   ];
 
-  for (const { name, change, fields } of invalidRegistrations) {
+  for (const { name, change, wrongFields } of invalidCustomers) {
     test(`API-CUSTOMER-004 registration is rejected: ${name}`, async ({ api }) => {
-      const data: Record<string, unknown> = { ...aCustomer().build() };
-      change(data);
+      const response = await api.customers.register({ ...aCustomer().build(), ...change });
 
-      const response = await api.customers.register(data);
-
-      expect(response).toHaveStatus(400);
+      expectError(response, 400, 'VALIDATION_ERROR');
       expect(response).toMatchSchema(Schema.error);
-      expect(response.error.code).toBe('VALIDATION_ERROR');
-      expect(response.error.details?.map((detail) => detail.field).sort()).toEqual([...fields].sort());
+
+      // The error names exactly the wrong fields. Sorted, because their order does not matter.
+      const reportedFields = response.error.details?.map((detail) => detail.field).sort();
+      expect(reportedFields).toEqual(wrongFields);
     });
   }
 
   test('API-CUSTOMER-005 registration is rejected for an email that is already registered', async ({ api, customerAccount }) => {
-    // Different letter case: uniqueness must not be case-sensitive.
-    const duplicate = aCustomer().withEmail(customerAccount.credentials.email.toUpperCase()).build();
+    // Same email as an existing customer, only in upper case.
+    const existingEmail = customerAccount.credentials.email.toUpperCase();
+    const response = await api.customers.register(aCustomer().withEmail(existingEmail).build());
 
-    const response = await api.customers.register(duplicate);
-
-    expect(response).toHaveStatus(409);
+    expectError(response, 409, 'EMAIL_ALREADY_REGISTERED');
     expect(response).toMatchSchema(Schema.error);
-    expect(response.error.code).toBe('EMAIL_ALREADY_REGISTERED');
   });
 
   test('API-CUSTOMER-006 customer records are protected', async ({ api, shopApi, cleanup, customerAccount }) => {
+    const { session } = customerAccount;
+    const ownId = session.customer.id;
+
+    // Create a second customer. cleanup deletes this customer after the test.
     const other = aCustomer().build();
     const otherCustomer = await shopApi.registerCustomer(other);
-    cleanup.add('delete second customer', async () => shopApi.deleteCustomer(await shopApi.logIn(other.email, other.password)));
-    const ownId = customerAccount.session.customer.id;
+    cleanup.add('delete second customer', async () => {
+      const otherSession = await shopApi.logIn(other.email, other.password);
+      await shopApi.deleteCustomer(otherSession);
+    });
 
-    const cases = [
-      { name: 'no token', call: () => api.customers.get(ownId), status: 401, code: 'UNAUTHORIZED' },
-      { name: 'forged token', call: () => api.as(`${customerAccount.session.token}x`).customers.get(ownId), status: 401, code: 'UNAUTHORIZED' },
-      {
-        name: "another customer's record",
-        call: () => api.as(customerAccount.session).customers.get(otherCustomer.id),
-        status: 403,
-        code: 'FORBIDDEN',
-      },
-      {
-        name: "deleting another customer's record",
-        call: () => api.as(customerAccount.session).customers.delete(otherCustomer.id),
-        status: 403,
-        code: 'FORBIDDEN',
-      },
-    ];
-    for (const { name, call, status, code } of cases) {
-      await test.step(name, async () => {
-        const response = await call();
-        expect(response).toHaveStatus(status);
-        expect(response.error.code).toBe(code);
-      });
-    }
+    await test.step('Without a token', async () => {
+      const response = await api.customers.get(ownId);
+      expectError(response, 401, 'UNAUTHORIZED');
+    });
+
+    await test.step('With a fake token (one extra letter)', async () => {
+      const response = await api.as(`${session.token}x`).customers.get(ownId);
+      expectError(response, 401, 'UNAUTHORIZED');
+    });
+
+    await test.step("Reading another customer's record", async () => {
+      const response = await api.as(session).customers.get(otherCustomer.id);
+      expectError(response, 403, 'FORBIDDEN');
+    });
+
+    await test.step("Deleting another customer's record", async () => {
+      const response = await api.as(session).customers.delete(otherCustomer.id);
+      expectError(response, 403, 'FORBIDDEN');
+    });
   });
 
-  test('API-CUSTOMER-007 delete a customer', async ({ api, shopApi, cleanup }) => {
-    const data = aCustomer().build();
-    await shopApi.registerCustomer(data);
-    const session = await shopApi.logIn(data.email, data.password);
-    // Safety net if the test fails before its own delete; a 404 here just means the test already removed it.
-    cleanup.add('delete customer', () => shopApi.deleteCustomer(session));
+  test('API-CUSTOMER-007 delete a customer', async ({ api, customerAccount }) => {
+    const { credentials, session } = customerAccount;
 
-    const response = await api.as(session).customers.delete(session.customer.id);
-    expect(response).toHaveStatus(204);
-    expect(response.body).toBeUndefined();
+    // DELETE /customers/{id} returns 204, which means "done, nothing to send back".
+    const deleted = await api.as(session).customers.delete(session.customer.id);
+    expect(deleted).toHaveStatus(204);
+    expect(deleted.body).toBeUndefined();
 
-    // The token is still validly signed, but the record behind it is gone.
-    expect(await api.as(session).customers.get(session.customer.id)).toHaveStatus(404);
-    expect(await api.auth.login({ email: data.email, password: data.password })).toHaveStatus(401);
+    // The customer no longer exists.
+    const lookup = await api.as(session).customers.get(session.customer.id);
+    expect(lookup).toHaveStatus(404);
+
+    // The customer can no longer log in.
+    const login = await api.auth.login({ email: credentials.email, password: credentials.password });
+    expect(login).toHaveStatus(401);
   });
 });

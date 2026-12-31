@@ -1,4 +1,5 @@
 import type { Locator } from '@playwright/test';
+import { SESSION_STORAGE_KEYS } from '../business-rules';
 import { BasePage } from './base.page';
 
 export class LoginPage extends BasePage {
@@ -10,9 +11,14 @@ export class LoginPage extends BasePage {
   readonly error: Locator = this.page.getByTestId('login-error');
   readonly notice: Locator = this.page.getByTestId('login-notice');
 
-  async logIn(credentials: { email: string; password: string }): Promise<void> {
-    await this.email.fill(credentials.email);
-    await this.password.fill(credentials.password);
+  async logIn(email: string, password: string): Promise<void> {
+    await this.email.fill(email);
+    await this.password.fill(password);
     await this.submit.click();
+  }
+
+  // The login token the website keeps in the browser. null means nobody is logged in.
+  async savedToken(): Promise<string | null> {
+    return this.page.evaluate((key) => localStorage.getItem(key), SESSION_STORAGE_KEYS.token);
   }
 }

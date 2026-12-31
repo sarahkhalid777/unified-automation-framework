@@ -35,7 +35,8 @@ export class MobileActions {
 
   async tap(selector: Selector): Promise<void> {
     this.log.debug(`tap ${selector}`);
-    await (await this.waitForDisplayed(selector)).click();
+    const element = await this.waitForDisplayed(selector);
+    await element.click();
   }
 
   /** Replaces the field's text. Pass `sensitive` for passwords so the value never reaches a log. */
@@ -47,7 +48,8 @@ export class MobileActions {
   }
 
   async textOf(selector: Selector): Promise<string> {
-    return (await this.waitForDisplayed(selector)).getText();
+    const element = await this.waitForDisplayed(selector);
+    return element.getText();
   }
 
   /**
@@ -55,13 +57,21 @@ export class MobileActions {
    * a selector matches several elements), which is right for single targets but not for lists.
    */
   async waitForAny(selector: Selector, timeoutMs = this.timeoutMs): Promise<void> {
-    await this.waitUntil(async () => (await this.driver.$$(selector).getElements()).length > 0, `any ${selector}`, timeoutMs);
+    const isAnyThere = async () => {
+      const elements = await this.driver.$$(selector).getElements();
+      return elements.length > 0;
+    };
+    await this.waitUntil(isAnyThere, `any ${selector}`, timeoutMs);
   }
 
   async textsOf(selector: Selector): Promise<string[]> {
     await this.waitForAny(selector);
+    const elements = await this.driver.$$(selector).getElements();
+
     const texts: string[] = [];
-    for (const element of await this.driver.$$(selector).getElements()) texts.push(await element.getText());
+    for (const element of elements) {
+      texts.push(await element.getText());
+    }
     return texts;
   }
 
@@ -86,8 +96,10 @@ export class MobileActions {
   /** Elements matching the selector that are on screen now, top to bottom, with their vertical position. */
   async visibleWithPosition(selector: Selector): Promise<{ element: WebdriverIO.Element; y: number }[]> {
     const found: { element: WebdriverIO.Element; y: number }[] = [];
-    for (const element of await this.driver.$$(selector).getElements()) {
-      found.push({ element, y: (await element.getLocation()).y });
+    const elements = await this.driver.$$(selector).getElements();
+    for (const element of elements) {
+      const location = await element.getLocation();
+      found.push({ element, y: location.y });
     }
     return found.sort((a, b) => a.y - b.y);
   }

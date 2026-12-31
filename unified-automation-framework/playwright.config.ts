@@ -51,7 +51,7 @@ export default defineConfig({
     actionTimeout: config.web.actionTimeoutMs,
     navigationTimeout: config.web.navigationTimeoutMs,
     testIdAttribute: 'data-testid',
-    screenshot: 'only-on-failure',
+    screenshot: 'on', // a picture at the end of every web test, also when it passes
     trace: 'retain-on-failure',
     video: 'retain-on-failure',
   },

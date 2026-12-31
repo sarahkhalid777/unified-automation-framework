@@ -16,6 +16,7 @@ export class CartScreen {
   private readonly quantities;
   private readonly itemCount;
   private readonly total;
+  private readonly checkoutButton;
 
   constructor(
     private readonly ui: MobileActions,
@@ -26,6 +27,7 @@ export class CartScreen {
     this.quantities = by.resourceId(appPackage, 'noTV');
     this.itemCount = by.resourceId(appPackage, 'itemsTV');
     this.total = by.resourceId(appPackage, 'totalPriceTV');
+    this.checkoutButton = by.accessibilityId('Confirms products for checkout');
   }
 
   async waitUntilShown(): Promise<void> {
@@ -40,25 +42,36 @@ export class CartScreen {
    */
   async line(name: string): Promise<CartLine> {
     await this.waitUntilShown();
-    for (let attempt = 0; ; attempt++) {
+    for (let scrolls = 0; scrolls <= MAX_SCROLLS; scrolls++) {
+      // 1. Find the product name and its position on the screen.
       const title = await this.ui.scrollTo(name);
-      const titleY = (await title.getLocation()).y;
-      const price = await this.firstBelow(this.prices, titleY);
-      const quantity = await this.firstBelow(this.quantities, titleY);
+      const position = await title.getLocation();
+
+      // 2. Read the first price and the first quantity below it.
+      const price = await this.firstBelow(this.prices, position.y);
+      const quantity = await this.firstBelow(this.quantities, position.y);
       if (price && quantity) return { name, unitPrice: Money.parse(price), quantity: Number(quantity) };
-      if (attempt === MAX_SCROLLS) throw new Error(`Could not read the cart line for "${name}"`);
+
+      // 3. One of them is off-screen: scroll a little and try again.
       await this.ui.scrollDown(0.3);
     }
+    throw new Error(`Could not read the cart line for "${name}"`);
   }
 
   /** The footer: "3 Items" and "$ 89.97". */
   async summary(): Promise<{ items: number; total: Money }> {
-    const items = Number.parseInt(await this.ui.textOf(this.itemCount), 10);
-    return { items, total: Money.parse(await this.ui.textOf(this.total)) };
+    const itemsText = await this.ui.textOf(this.itemCount);
+    const totalText = await this.ui.textOf(this.total);
+    return { items: Number.parseInt(itemsText, 10), total: Money.parse(totalText) };
+  }
+
+  async proceedToCheckout(): Promise<void> {
+    await this.ui.tap(this.checkoutButton);
   }
 
   private async firstBelow(selector: Selector, y: number): Promise<string | undefined> {
-    const below = (await this.ui.visibleWithPosition(selector)).find((item) => item.y > y);
-    return below ? below.element.getText() : undefined;
+    const items = await this.ui.visibleWithPosition(selector); // sorted from top to bottom
+    const firstBelow = items.find((item) => item.y > y);
+    return firstBelow?.element.getText();
   }
 }

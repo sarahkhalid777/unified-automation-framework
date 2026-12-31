@@ -1,78 +1,109 @@
+import type { ApiResponse } from '@framework/api/api-response';
 import { Schema } from '@framework/app/shoplite/api/schemas';
 import { pickProducts } from '@framework/app/shoplite/catalogue';
 import { nonExistentProductId } from '@framework/app/shoplite/ids';
 import type { Cart } from '@framework/app/shoplite/model';
 import { expect, test } from '@framework/fixtures/api.fixtures';
 
-// Recomputes what the server should have calculated, so totals are checked, not just echoed.
-function expectConsistentTotals(cart: Cart): void {
-  for (const item of cart.items) expect(item.lineTotalCents).toBe(item.unitPriceCents * item.quantity);
-  expect(cart.itemCount).toBe(cart.items.reduce((sum, item) => sum + item.quantity, 0));
-  expect(cart.subtotalCents).toBe(cart.items.reduce((sum, item) => sum + item.lineTotalCents, 0));
+// Adds up the cart again and checks that the server calculated the same totals.
+function expectCorrectTotals(cart: Cart) {
+  let itemCount = 0;
+  let subtotal = 0;
+  for (const item of cart.items) {
+    expect(item.lineTotalCents).toBe(item.unitPriceCents * item.quantity);
+    itemCount += item.quantity;
+    subtotal += item.lineTotalCents;
+  }
+  expect(cart.itemCount).toBe(itemCount);
+  expect(cart.subtotalCents).toBe(subtotal);
+}
+
+// Checks a request that must fail: status code, shape of the error, and error code.
+function expectError(response: ApiResponse, status: number, code: string) {
+  expect(response).toHaveStatus(status);
+  expect(response).toMatchSchema(Schema.error);
+  expect(response.error.code).toBe(code);
 }
 
 test.describe('Cart API', { tag: ['@api', '@cart'] }, () => {
   test('API-CART-001 create a cart', { tag: '@smoke' }, async ({ api, customerAccount }) => {
-    const cartApi = api.as(customerAccount.session).cart;
+    // api.as(session) sends the requests as this logged-in customer.
+    const { session } = customerAccount;
+    const cartApi = api.as(session).cart;
 
+    // POST /cart creates a new, empty cart.
     const created = await cartApi.create();
     expect(created).toHaveStatus(201);
     expect(created).toMatchSchema(Schema.cart);
     expect(created.body).toMatchObject({
-      customerId: customerAccount.session.customer.id,
+      customerId: session.customer.id,
       status: 'OPEN',
       items: [],
       itemCount: 0,
       subtotalCents: 0,
     });
 
-    await test.step('Creating again returns the same open cart (one open cart per customer)', async () => {
-      const again = await cartApi.create();
-      expect(again).toHaveStatus(200);
-      expect(again.body.id).toBe(created.body.id);
-      expect((await cartApi.get()).body.id).toBe(created.body.id);
-    });
+    // A customer has only one open cart, so creating again returns the same one.
+    const again = await cartApi.create();
+    expect(again).toHaveStatus(200);
+    expect(again.body.id).toBe(created.body.id);
+
+    // GET /cart returns it too.
+    const current = await cartApi.get();
+    expect(current.body.id).toBe(created.body.id);
   });
 
   test('API-CART-002 add, update and remove cart items', async ({ api, shopApi, customerAccount }) => {
-    const [first, second] = await pickProducts(shopApi, 2, { minStock: 10 });
     const cartApi = api.as(customerAccount.session).cart;
 
-    await test.step('Add two units of the first product', async () => {
-      const response = await cartApi.addItem({ productId: first!.id, quantity: 2 });
+    // Pick two random products. The "!" tells TypeScript that they are always there.
+    const products = await pickProducts(shopApi, 2);
+    const first = products[0]!;
+    const second = products[1]!;
+
+    await test.step('Add 2 of the first product', async () => {
+      const response = await cartApi.addItem({ productId: first.id, quantity: 2 });
       expect(response).toHaveStatus(201);
       expect(response).toMatchSchema(Schema.cart);
-      expect(response.body.items).toEqual([
-        expect.objectContaining({ productId: first!.id, sku: first!.sku, quantity: 2, unitPriceCents: first!.priceCents }),
-      ]);
-      expectConsistentTotals(response.body);
+      expect(response.body.items).toHaveLength(1);
+      expect(response.body.items[0]).toMatchObject({
+        productId: first.id,
+        sku: first.sku,
+        quantity: 2,
+        unitPriceCents: first.priceCents,
+      });
+      expectCorrectTotals(response.body);
     });
 
-    await test.step('Adding the same product again increases its quantity', async () => {
-      const response = await cartApi.addItem({ productId: first!.id, quantity: 1 });
-      expect(response.body.items.find((item) => item.productId === first!.id)?.quantity).toBe(3);
+    await test.step('Add 1 more of the first product: the quantity goes up to 3', async () => {
+      const response = await cartApi.addItem({ productId: first.id, quantity: 1 });
+      const item = response.body.items.find((line) => line.productId === first.id);
+      expect(item?.quantity).toBe(3);
     });
 
-    await test.step('Quantity defaults to 1 when not sent', async () => {
-      const response = await cartApi.addItem({ productId: second!.id });
+    await test.step('Add the second product without a quantity: 1 is added', async () => {
+      const response = await cartApi.addItem({ productId: second.id });
       expect(response).toHaveStatus(201);
-      expect(response.body.items.find((item) => item.productId === second!.id)?.quantity).toBe(1);
+      const item = response.body.items.find((line) => line.productId === second.id);
+      expect(item?.quantity).toBe(1);
       expect(response.body.itemCount).toBe(4);
-      expectConsistentTotals(response.body);
+      expectCorrectTotals(response.body);
     });
 
-    await test.step('Set the quantity of the first product to 1', async () => {
-      const response = await cartApi.updateItem(first!.id, 1);
+    await test.step('Change the quantity of the first product to 1', async () => {
+      const response = await cartApi.updateItem(first.id, 1);
       expect(response).toHaveStatus(200);
-      expect(response.body.items.find((item) => item.productId === first!.id)?.quantity).toBe(1);
-      expectConsistentTotals(response.body);
+      const item = response.body.items.find((line) => line.productId === first.id);
+      expect(item?.quantity).toBe(1);
+      expectCorrectTotals(response.body);
     });
 
-    await test.step('Remove the second product', async () => {
-      const response = await cartApi.removeItem(second!.id);
+    await test.step('Remove the second product: only the first is left', async () => {
+      const response = await cartApi.removeItem(second.id);
       expect(response).toHaveStatus(200);
-      expect(response.body.items.map((item) => item.productId)).toEqual([first!.id]);
-      expectConsistentTotals(response.body);
+      expect(response.body.items).toHaveLength(1);
+      expect(response.body.items[0]?.productId).toBe(first.id);
+      expectCorrectTotals(response.body);
     });
 
     await test.step('Clear the cart', async () => {
@@ -83,40 +114,47 @@ test.describe('Cart API', { tag: ['@api', '@cart'] }, () => {
   });
 
   test('API-CART-003 invalid cart operations are rejected', async ({ api, shopApi, customerAccount }) => {
-    const { items } = await shopApi.listProducts();
-    const product = items.find((p) => p.stock >= 1)!;
     const cartApi = api.as(customerAccount.session).cart;
+    const { items: catalogue } = await shopApi.listProducts();
+    const product = catalogue.find((item) => item.stock >= 1)!;
 
-    const cases = [
-      { name: 'quantity 0', call: () => cartApi.addItem({ productId: product.id, quantity: 0 }), status: 400, code: 'VALIDATION_ERROR' },
-      { name: 'quantity above 99', call: () => cartApi.addItem({ productId: product.id, quantity: 100 }), status: 400, code: 'VALIDATION_ERROR' },
-      { name: 'unknown product', call: () => cartApi.addItem({ productId: nonExistentProductId, quantity: 1 }), status: 404, code: 'NOT_FOUND' },
-      { name: 'updating an item not in the cart', call: () => cartApi.updateItem(product.id, 2), status: 404, code: 'NOT_FOUND' },
-      { name: 'no token', call: () => api.cart.get(), status: 401, code: 'UNAUTHORIZED' },
-    ];
+    await test.step('Quantity 0 is not allowed', async () => {
+      const response = await cartApi.addItem({ productId: product.id, quantity: 0 });
+      expectError(response, 400, 'VALIDATION_ERROR');
+    });
 
-    // Only testable when some product has fewer than 99 units left, since 99 is the per-request maximum.
-    const scarce = items.find((p) => p.stock < 99);
-    if (scarce) {
-      cases.push({
-        name: 'more than the available stock',
-        call: () => cartApi.addItem({ productId: scarce.id, quantity: scarce.stock + 1 }),
-        status: 409,
-        code: 'INSUFFICIENT_STOCK',
+    await test.step('Quantity 100 is not allowed, the maximum is 99', async () => {
+      const response = await cartApi.addItem({ productId: product.id, quantity: 100 });
+      expectError(response, 400, 'VALIDATION_ERROR');
+    });
+
+    await test.step('The product does not exist', async () => {
+      const response = await cartApi.addItem({ productId: nonExistentProductId, quantity: 1 });
+      expectError(response, 404, 'NOT_FOUND');
+    });
+
+    await test.step('The product is not in the cart, so it cannot be updated', async () => {
+      const response = await cartApi.updateItem(product.id, 2);
+      expectError(response, 404, 'NOT_FOUND');
+    });
+
+    await test.step('Not logged in', async () => {
+      const response = await api.cart.get();
+      expectError(response, 401, 'UNAUTHORIZED');
+    });
+
+    // Needs a product with less than 99 in stock, because 99 is the most one request can ask for.
+    const lowStock = catalogue.find((item) => item.stock < 99);
+    if (lowStock) {
+      await test.step('More than the shop has in stock', async () => {
+        const response = await cartApi.addItem({ productId: lowStock.id, quantity: lowStock.stock + 1 });
+        expectError(response, 409, 'INSUFFICIENT_STOCK');
       });
     }
 
-    for (const { name, call, status, code } of cases) {
-      await test.step(name, async () => {
-        const response = await call();
-        expect(response).toHaveStatus(status);
-        expect(response).toMatchSchema(Schema.error);
-        expect(response.error.code).toBe(code);
-      });
-    }
-
-    await test.step('None of the rejected requests changed the cart', async () => {
-      expect((await cartApi.get()).body.items).toEqual([]);
+    await test.step('The cart is still empty', async () => {
+      const response = await cartApi.get();
+      expect(response.body.items).toEqual([]);
     });
   });
 });

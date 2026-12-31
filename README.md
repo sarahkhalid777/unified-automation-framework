@@ -18,7 +18,7 @@ The mobile tests use Sauce Labs' open-source **My Demo App** for Android, becaus
 
 | Layer | Test IDs | Runs on |
 |---|---|---|
-| Web | 13 | Chromium, Firefox and WebKit |
+| Web | 14 | Chromium, Firefox and WebKit |
 | API | 17 | Playwright `APIRequestContext` |
 | Database | 11 | PostgreSQL |
 | Integration | 5 | API, UI and database together |
@@ -74,6 +74,7 @@ The workflow needs three repository secrets: `CI_DB_USER`, `CI_DB_PASSWORD` and 
 
 The framework's [README](unified-automation-framework/README.md) has the full command list and project layout. The guides are in [`unified-automation-framework/documentation/`](unified-automation-framework/documentation):
 
+- [Demo guide](unified-automation-framework/documentation/demo-guide.md)
 - [Architecture overview](unified-automation-framework/documentation/architecture/architecture-overview.md)
 - [Design patterns](unified-automation-framework/documentation/framework-guide/design-patterns.md)
 - [Setup](unified-automation-framework/documentation/framework-guide/setup-guide.md) and [execution](unified-automation-framework/documentation/framework-guide/execution-guide.md)

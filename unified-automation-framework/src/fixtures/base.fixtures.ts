@@ -3,7 +3,7 @@ import { test as base, type TestInfo } from '@playwright/test';
 import * as allure from 'allure-js-commons';
 import { getConfig } from '../config/framework-config';
 import { pollUntil } from '../core/wait';
-import { AppLogWindow } from '../logging/app-log';
+import { AppLogWindow, type AppLogEntry } from '../logging/app-log';
 import { featureOf, layerOf, parseTestTitle, severityOf, traceIdFor } from '../reporting/test-metadata';
 
 export interface BaseFixtures {
@@ -19,9 +19,12 @@ export interface BaseFixtures {
 export const test = base.extend<BaseFixtures>({
   // eslint-disable-next-line no-empty-pattern
   traceId: async ({}, use, testInfo) => {
-    const id = parseTestTitle(testInfo.title)?.id;
-    // retry in the ID too, so a retried attempt's log lines aren't mixed with the first attempt's.
-    const traceId = traceIdFor(id, `${randomBytes(3).toString('hex')}${testInfo.retry > 0 ? `r${testInfo.retry}` : ''}`);
+    const testId = parseTestTitle(testInfo.title)?.id;
+
+    // A random part keeps browsers apart. A retry adds "r1", so its log lines aren't mixed with the first attempt's.
+    const random = randomBytes(3).toString('hex');
+    const retry = testInfo.retry > 0 ? `r${testInfo.retry}` : '';
+    const traceId = traceIdFor(testId, random + retry);
 
     // The log is read here rather than in a fixture of its own: everything that sends requests
     // depends on traceId, so this is set up before the first request and torn down after the last
@@ -75,17 +78,22 @@ async function attachAppLog(window: AppLogWindow, traceId: string, testInfo: Tes
   }
 }
 
-async function settledEntries(window: AppLogWindow, traceId: string) {
-  let previous = -1;
-  return pollUntil(
-    () => {
-      const entries = window.entriesFor(traceId);
-      const settled = entries.length === previous;
-      previous = entries.length;
-      return Promise.resolve(settled ? entries : undefined);
-    },
-    { timeoutMs: 1_000, intervalMs: 150, description: 'the application log to settle' },
-  ).catch(() => window.entriesFor(traceId));
+// Reads the log until two reads in a row give the same number of lines, for at most one second.
+async function settledEntries(window: AppLogWindow, traceId: string): Promise<AppLogEntry[]> {
+  let previousCount = -1;
+
+  const readUntilStable = () => {
+    const entries = window.entriesFor(traceId);
+    const isStable = entries.length === previousCount;
+    previousCount = entries.length;
+    return Promise.resolve(isStable ? entries : undefined); // undefined means "try again"
+  };
+
+  try {
+    return await pollUntil(readUntilStable, { timeoutMs: 1_000, intervalMs: 150, description: 'the application log to settle' });
+  } catch {
+    return window.entriesFor(traceId);
+  }
 }
 
 export { expect } from '@playwright/test';

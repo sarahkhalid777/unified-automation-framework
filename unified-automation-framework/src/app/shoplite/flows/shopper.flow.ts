@@ -24,7 +24,7 @@ export class ShopperFlow {
 
   async logIn(credentials: { email: string; password: string }): Promise<void> {
     await this.pages.login.open();
-    await this.pages.login.logIn(credentials);
+    await this.pages.login.logIn(credentials.email, credentials.password);
     await this.pages.login.header.greeting.waitFor();
   }
 

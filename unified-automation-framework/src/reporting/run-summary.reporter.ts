@@ -50,19 +50,31 @@ export default class RunSummaryReporter implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
-    this.results.set(test, [...(this.results.get(test) ?? []), result]);
+    // A retried test ends more than once, so keep a list of attempts per test.
+    const earlierAttempts = this.results.get(test) ?? [];
+    this.results.set(test, [...earlierAttempts, result]);
   }
 
   onEnd(result: FullResult): void {
     // `--list`, or a filter that matched nothing: not a run, and it would push real runs out of the kept history.
     if (this.results.size === 0) return;
 
+    // 1. Make a folder for this run, named after its start time.
     const runId = this.startedAt.toISOString().replace(/[:.]/g, '-');
     const runDir = path.join(this.resolve(this.options.runsDir), runId);
     mkdirSync(runDir, { recursive: true });
 
-    const tests = [...this.results].map(([test, attempts]) => this.record(test, attempts, runDir));
-    const count = (outcome: TestRecord['outcome']) => tests.filter((t) => t.outcome === outcome).length;
+    // 2. Collect the facts about every test.
+    const tests: TestRecord[] = [];
+    for (const [test, attempts] of this.results) {
+      tests.push(this.record(test, attempts, runDir));
+    }
+
+    // 3. Write the summary.
+    const countOf = (outcome: TestRecord['outcome']) => tests.filter((test) => test.outcome === outcome).length;
+    const problems = tests
+      .filter((test) => isProblem(test.outcome))
+      .map((test) => `${test.id ?? test.title} [${test.project}] ${test.outcome}`);
     const summary = {
       runId,
       startedAt: this.startedAt.toISOString(),
@@ -70,79 +82,86 @@ export default class RunSummaryReporter implements Reporter {
       status: result.status,
       totals: {
         tests: tests.length,
-        passed: count('expected'),
-        failed: count('unexpected'),
-        flaky: count('flaky'),
-        skipped: count('skipped'),
+        passed: countOf('expected'),
+        failed: countOf('unexpected'),
+        flaky: countOf('flaky'),
+        skipped: countOf('skipped'),
         // Tests that never started, usually because a setup project they depend on failed.
         notRun: Math.max(0, this.planned - tests.length),
       },
-      problems: tests.filter((t) => t.outcome === 'unexpected' || t.outcome === 'flaky').map((t) => `${t.id ?? t.title} [${t.project}] ${t.outcome}`),
+      problems,
       tests,
     };
-    writeFileSync(path.join(runDir, 'summary.json'), JSON.stringify(summary, null, 2));
-    this.prune();
+    const summaryFile = path.join(runDir, 'summary.json');
+    writeFileSync(summaryFile, JSON.stringify(summary, null, 2));
 
-    const relative = path.relative(process.cwd(), path.join(runDir, 'summary.json'));
-    const problems = summary.problems.length > 0 ? ` - ${summary.problems.length} to look at` : '';
-    console.log(`\nRun summary: ${relative}${problems}`);
+    // 4. Remove the oldest runs and say where the summary is.
+    this.removeOldRuns();
+    const toLookAt = problems.length > 0 ? ` - ${problems.length} to look at` : '';
+    console.log(`\nRun summary: ${path.relative(process.cwd(), summaryFile)}${toLookAt}`);
   }
 
   private record(test: TestCase, attempts: TestResult[], runDir: string): TestRecord {
-    const last = attempts[attempts.length - 1]!;
-    const outcome = test.outcome();
     const id = parseTestTitle(test.title)?.id;
-    const firstError = attempts.flatMap((a) => a.errors)[0]?.message;
+    const outcome = test.outcome();
+    const lastAttempt = attempts[attempts.length - 1]!;
+
+    let durationMs = 0;
+    for (const attempt of attempts) durationMs += attempt.duration;
+
+    const file = withForwardSlashes(path.relative(this.rootDir, test.location.file));
+    const allErrors = attempts.flatMap((attempt) => attempt.errors);
+
+    // Annotations added while the test runs are on the result, not the test case.
+    const annotations = [...lastAttempt.annotations, ...test.annotations];
+    const traceId = annotations.find((annotation) => annotation.type === 'trace-id')?.description;
 
     return {
       id,
       title: test.title,
       project: test.parent.project()?.name ?? '',
-      location: `${path.relative(this.rootDir, test.location.file).replaceAll('\\', '/')}:${test.location.line}`,
+      location: `${file}:${test.location.line}`,
       outcome,
-      status: last.status,
+      status: lastAttempt.status,
       attempts: attempts.length,
-      durationMs: attempts.reduce((sum, a) => sum + a.duration, 0),
-      // Annotations added while the test runs are on the result, not the test case.
-      traceId: [...last.annotations, ...test.annotations].find((a) => a.type === 'trace-id')?.description,
-      error: firstError === undefined ? undefined : redactText(firstError).split('\n').slice(0, 3).join('\n'),
-      evidence: outcome === 'unexpected' || outcome === 'flaky' ? this.keepEvidence(test, attempts, runDir, id) : [],
+      durationMs,
+      traceId,
+      error: firstLines(allErrors[0]?.message),
+      evidence: isProblem(outcome) ? this.keepEvidence(test, attempts, runDir, id) : [],
     };
   }
 
   // Copies screenshots, videos, traces and JSON attachments of every attempt that didn't pass.
   private keepEvidence(test: TestCase, attempts: TestResult[], runDir: string, id: string | undefined): string[] {
     const project = test.parent.project()?.name ?? 'project';
-    const folder = `${id ?? slug(test.title)}-${project}`;
+    const testDir = path.join(runDir, 'evidence', `${id ?? slug(test.title)}-${project}`);
     const kept: string[] = [];
 
-    for (const attempt of attempts.filter((a) => a.status !== 'passed' && a.status !== 'skipped')) {
-      const target = path.join(runDir, 'evidence', folder, `attempt-${attempt.retry + 1}`);
+    for (const attempt of attempts) {
+      if (attempt.status === 'passed' || attempt.status === 'skipped') continue;
+
+      const attemptDir = path.join(testDir, `attempt-${attempt.retry + 1}`);
       for (const [index, attachment] of attempt.attachments.entries()) {
         // allure-js-commons passes its labels to the reporter as hidden attachments; not evidence.
         if (attachment.contentType.startsWith('application/vnd.allure')) continue;
-        const name = `${index}-${path.basename(attachment.path ?? attachment.name)}`;
-        if (attachment.path && existsSync(attachment.path)) {
-          mkdirSync(target, { recursive: true });
-          copyFileSync(attachment.path, path.join(target, name));
-        } else if (attachment.body) {
-          mkdirSync(target, { recursive: true });
-          writeFileSync(path.join(target, name), attachment.body);
-        } else {
-          continue;
-        }
-        kept.push(path.relative(runDir, path.join(target, name)).replaceAll('\\', '/'));
+
+        const target = path.join(attemptDir, `${index}-${path.basename(attachment.path ?? attachment.name)}`);
+        const saved = saveAttachment(attachment, target);
+        if (saved) kept.push(withForwardSlashes(path.relative(runDir, target)));
       }
     }
     return kept;
   }
 
-  private prune(): void {
+  private removeOldRuns(): void {
     const runsDir = this.resolve(this.options.runsDir);
-    // Folder names are ISO timestamps, so they sort chronologically.
-    const runs = readdirSync(runsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-    for (const old of runs.slice(0, Math.max(0, runs.length - this.options.keep))) {
-      rmSync(path.join(runsDir, old), { recursive: true, force: true });
+    const folders = readdirSync(runsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+
+    // The names are dates and times, so sorting them puts the oldest first.
+    const runs = folders.map((folder) => folder.name).sort();
+    const tooMany = Math.max(0, runs.length - this.options.keep);
+    for (const oldRun of runs.slice(0, tooMany)) {
+      rmSync(path.join(runsDir, oldRun), { recursive: true, force: true });
     }
   }
 
@@ -151,4 +170,36 @@ export default class RunSummaryReporter implements Reporter {
   }
 }
 
-const slug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60);
+function isProblem(outcome: TestRecord['outcome']): boolean {
+  return outcome === 'unexpected' || outcome === 'flaky';
+}
+
+// An attachment is either a file on disk or data in memory. Returns false if there is nothing to save.
+function saveAttachment(attachment: TestResult['attachments'][number], target: string): boolean {
+  if (attachment.path && existsSync(attachment.path)) {
+    mkdirSync(path.dirname(target), { recursive: true });
+    copyFileSync(attachment.path, target);
+    return true;
+  }
+  if (attachment.body) {
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, attachment.body);
+    return true;
+  }
+  return false;
+}
+
+// The first three lines of an error message, without passwords or tokens.
+function firstLines(message: string | undefined): string | undefined {
+  if (message === undefined) return undefined;
+  return redactText(message).split('\n').slice(0, 3).join('\n');
+}
+
+function withForwardSlashes(file: string): string {
+  return file.replaceAll('\\', '/');
+}
+
+// "Adds a product!" -> "adds-a-product-", for folder names.
+function slug(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60);
+}

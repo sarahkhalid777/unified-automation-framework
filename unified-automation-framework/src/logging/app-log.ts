@@ -28,13 +28,16 @@ export class AppLogWindow {
   }
 
   entriesFor(traceId: string): AppLogEntry[] {
-    return this.readAppended()
-      .split('\n')
-      .flatMap((line) => parseLine(line))
-      .filter((entry) => entry.correlationId?.startsWith(traceId) === true)
-      .map((entry) => redact(entry));
+    const entries: AppLogEntry[] = [];
+    for (const line of this.readAppended().split('\n')) {
+      const entry = parseLine(line);
+      const belongsToThisTest = entry?.correlationId?.startsWith(traceId);
+      if (entry && belongsToThisTest) entries.push(redact(entry));
+    }
+    return entries;
   }
 
+  // Only the part of the file that was written after open().
   private readAppended(): string {
     const end = statSync(this.file).size;
     // The log was rotated or truncated mid-test: nothing reliable to report.
@@ -50,13 +53,14 @@ export class AppLogWindow {
   }
 }
 
-function parseLine(line: string): AppLogEntry[] {
-  if (!line.trim()) return [];
+// Returns undefined for anything that is not a log entry, such as an empty or half-written line.
+function parseLine(line: string): AppLogEntry | undefined {
+  if (!line.trim()) return undefined;
   try {
     const parsed: unknown = JSON.parse(line);
-    return typeof parsed === 'object' && parsed !== null && 'msg' in parsed ? [parsed as AppLogEntry] : [];
+    const isLogEntry = typeof parsed === 'object' && parsed !== null && 'msg' in parsed;
+    return isLogEntry ? (parsed as AppLogEntry) : undefined;
   } catch {
-    // A line still being written when we read; the next test's window will not include it either.
-    return [];
+    return undefined;
   }
 }

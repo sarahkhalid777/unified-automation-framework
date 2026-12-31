@@ -94,7 +94,7 @@ npx playwright test --trace on -g INT-E2E-001                       # keep the t
 npx playwright show-trace reports/test-results/<test folder>/trace.zip
 ```
 
-Traces, screenshots and videos are kept automatically for failed tests.
+Every web test saves a screenshot at the end. Traces and videos are kept automatically for failed tests.
 
 ---
 

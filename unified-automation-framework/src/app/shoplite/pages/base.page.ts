@@ -9,11 +9,10 @@ export abstract class BasePage {
     this.header = new SiteHeader(page);
   }
 
-  // Pass waitUntilReady: false when the page is expected not to render, e.g. a redirect to login.
-  async open(query: Record<string, string | number> = {}, { waitUntilReady = true } = {}): Promise<void> {
-    const search = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)])).toString();
-    await this.page.goto(search ? `${this.path}?${search}` : this.path);
-    if (waitUntilReady) await this.waitUntilReady();
+  // Opens the page and waits until its content has loaded.
+  async open(): Promise<void> {
+    await this.page.goto(this.path);
+    await this.waitUntilReady();
   }
 
   // ShopLite pages render from API calls made after the load event. Interacting before they finish

@@ -1,8 +1,9 @@
 import { expect, test } from '@framework/fixtures/base.fixtures';
-import { anOrder } from '@framework/app/shoplite/data/order.builder';
+import { Order } from '@framework/app/shoplite/data/order.builder';
 import type { CustomerId, ProductId } from '@framework/app/shoplite/ids';
 import type { Product } from '@framework/app/shoplite/model';
 import { OrderNumber } from '@framework/app/shoplite/value-objects/order-number';
+import { aShippingAddress } from '@framework/data/builders/shipping-address.builder';
 import { Email } from '@framework/data/value-objects/email';
 
 const product = (id: number, priceCents: number): Product => ({
@@ -45,19 +46,22 @@ test.describe('Value objects and builders', () => {
     expect(loadCustomer(productId)).toBe(7);
   });
 
-  test('FW-DATA-005 an order plan works out the amounts ShopLite should charge', () => {
-    const plan = anOrder().withProduct(product(1, 1_999), 2).withProduct(product(2, 31)).build();
+  test('FW-DATA-005 an order works out the amounts ShopLite should charge', () => {
+    const order = new Order(aShippingAddress().build());
+    order.addProduct(product(1, 1_999), 2);
+    order.addProduct(product(2, 31), 1);
 
-    expect(plan.lines.map((line) => line.lineTotal.cents)).toEqual([3_998, 31]);
-    expect(plan.subtotal.cents).toBe(4_029);
-    expect(plan.tax.cents).toBe(322); // 8% of 40.29 = 3.2232, rounded to the cent
-    expect(plan.total.cents).toBe(4_351);
-    expect(plan.itemCount).toBe(3);
+    expect(order.lines[0]!.getPrice()).toBe(3_998); // 2 x $19.99
+    expect(order.getSubtotal()).toBe(4_029); // $39.98 + $0.31
+    expect(order.getTax()).toBe(322); // 8% of 40.29 = 3.2232, rounded to the cent
+    expect(order.getTotal()).toBe(4_351);
   });
 
-  test('FW-DATA-006 the order builder rejects an empty or ambiguous order', () => {
-    expect(() => anOrder().build()).toThrow('at least one product');
-    expect(() => anOrder().withProduct(product(1, 100)).withProduct(product(1, 100))).toThrow('already in this order');
-    expect(anOrder().withProducts([product(1, 100), product(2, 100), product(3, 100)]).build().lines.map((l) => l.quantity)).toEqual([1, 2, 3]);
+  test('FW-DATA-006 an order rejects no products, or the same product twice', () => {
+    const order = new Order(aShippingAddress().build());
+    expect(() => order.getTotal()).toThrow('at least one product');
+
+    order.addProduct(product(1, 100), 1);
+    expect(() => order.addProduct(product(1, 100), 1)).toThrow('already in the basket');
   });
 });

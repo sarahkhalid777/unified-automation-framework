@@ -1,5 +1,5 @@
 import type { BrowserContext, ConsoleMessage, Request, Response } from '@playwright/test';
-import { redact, redactText } from '../logging/redact';
+import { redact } from '../logging/redact';
 
 export type BrowserEventKind = 'console-error' | 'page-error' | 'request-failed' | 'http-error';
 
@@ -35,13 +35,14 @@ export class BrowserDiagnostics {
   }
 
   async pageErrors(): Promise<BrowserEvent[]> {
-    return (await this.collect()).filter((event) => event.kind === 'page-error');
+    const events = await this.collect();
+    return events.filter((event) => event.kind === 'page-error');
   }
 
   private onConsole(message: ConsoleMessage): void {
     if (message.type() !== 'error') return;
-    const location = message.location();
-    this.record({ kind: 'console-error', message: message.text(), ...(location.url ? { url: location.url } : {}) });
+    const { url } = message.location();
+    this.record({ kind: 'console-error', message: message.text(), url: url || undefined });
   }
 
   private onRequestFailed(request: Request): void {
@@ -55,43 +56,50 @@ export class BrowserDiagnostics {
 
   private onResponse(response: Response): void {
     if (response.status() < 400) return;
-    const request = response.request();
-    const task = response
-      .text()
-      .then((text) => parseBody(text))
-      .catch(() => undefined)
-      .then((responseBody) =>
-        this.record({
-          kind: 'http-error',
-          method: request.method(),
-          url: response.url(),
-          status: response.status(),
-          message: `${request.method()} ${response.url()} -> ${response.status()}`,
-          ...(responseBody === undefined ? {} : { responseBody }),
-        }),
-      );
+
+    // Reading the body takes a moment. Remember the unfinished work so collect() can wait for it.
+    const task = this.recordHttpError(response);
     this.pending.add(task);
     void task.finally(() => this.pending.delete(task));
   }
 
+  private async recordHttpError(response: Response): Promise<void> {
+    const method = response.request().method();
+    this.record({
+      kind: 'http-error',
+      method,
+      url: response.url(),
+      status: response.status(),
+      message: `${method} ${response.url()} -> ${response.status()}`,
+      responseBody: await readBody(response),
+    });
+  }
+
+  // Passwords and tokens are removed before anything is kept (redact).
   private record(event: Omit<BrowserEvent, 'timestamp'>): void {
-    this.events.push(
-      redact({
-        ...event,
-        timestamp: new Date().toISOString(),
-        message: redactText(event.message),
-        ...(event.url ? { url: stripQuery(event.url) } : {}),
-      }),
-    );
+    const safeEvent = redact({
+      ...event,
+      timestamp: new Date().toISOString(),
+      url: event.url ? stripQuery(event.url) : undefined,
+    });
+    this.events.push(safeEvent);
+  }
+}
+
+// undefined when the browser no longer has the body, for example after the page was closed.
+async function readBody(response: Response): Promise<unknown> {
+  try {
+    return parseBody(await response.text());
+  } catch {
+    return undefined;
   }
 }
 
 function parseBody(text: string): unknown {
-  const trimmed = text.slice(0, MAX_BODY_CHARS);
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return trimmed;
+    return text.slice(0, MAX_BODY_CHARS);
   }
 }
 

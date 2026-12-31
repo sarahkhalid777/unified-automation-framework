@@ -46,7 +46,9 @@ export function buildFrameworkConfig(source: EnvSource = process.env): Framework
   const strategy = resolveEnvironmentStrategy(env);
   const webBaseUrl = env.url('WEB_BASE_URL', 'http://localhost:3000');
   const apiBaseUrl = env.url('API_BASE_URL', `${webBaseUrl}/api`);
-  const healthCheck = env.optional('HEALTHCHECK_URL') ?? `${apiBaseUrl}/health`;
+  // HEALTHCHECK_URL=none switches the check off.
+  const healthCheckDisabled = env.optional('HEALTHCHECK_URL')?.toLowerCase() === 'none';
+  const healthCheckUrl = healthCheckDisabled ? undefined : env.url('HEALTHCHECK_URL', `${apiBaseUrl}/health`);
   const appLogFile = env.optional('APP_LOG_FILE');
 
   return Object.freeze({
@@ -64,7 +66,7 @@ export function buildFrameworkConfig(source: EnvSource = process.env): Framework
     api: Object.freeze({
       baseUrl: apiBaseUrl,
       requestTimeoutMs: env.int('API_TIMEOUT_MS', 15_000, { min: 500 }),
-      healthCheckUrl: healthCheck.toLowerCase() === 'none' ? undefined : env.url('HEALTHCHECK_URL', healthCheck),
+      healthCheckUrl,
       correlationHeader: env.string('CORRELATION_HEADER', 'x-correlation-id'),
     }),
     appLogFile: appLogFile === undefined ? undefined : path.resolve(FRAMEWORK_ROOT, appLogFile),

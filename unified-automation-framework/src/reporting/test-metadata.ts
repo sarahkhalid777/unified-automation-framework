@@ -52,9 +52,13 @@ const AREAS: Record<string, string> = {
 
 /** The functional area, taken from the middle of the ID: "API-ORDER-001" -> "Orders". */
 export function featureOf(id: string): string {
-  const area = id.split('-').slice(1, -1).join('-');
+  const parts = id.split('-'); // ["API", "ORDER", "001"]
+  const area = parts.slice(1, -1).join('-'); // without the first and the last part: "ORDER"
   if (!area) return 'General';
-  return AREAS[area] ?? area.charAt(0) + area.slice(1).toLowerCase();
+
+  const knownName = AREAS[area];
+  if (knownName) return knownName;
+  return area.charAt(0) + area.slice(1).toLowerCase(); // "CART" -> "Cart"
 }
 
 export type Severity = 'blocker' | 'critical' | 'normal' | 'minor' | 'trivial';

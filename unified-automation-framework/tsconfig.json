@@ -20,7 +20,7 @@
       "@framework/*": ["./src/*"]
     }
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "playwright.config.ts"],
+  "include": ["src/**/*.ts", "tests/**/*.ts", "playwright.config.ts", "playwright.demo.config.ts"],
   // Mobile tests use WebdriverIO/Mocha globals that clash with Playwright's; they have their own tsconfig.
   "exclude": ["node_modules", "reports", "tests/mobile"]
 }

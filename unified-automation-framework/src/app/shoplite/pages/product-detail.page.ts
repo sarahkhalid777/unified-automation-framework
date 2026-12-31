@@ -15,12 +15,15 @@ export class ProductDetailPage extends BasePage {
   readonly addToCartButton: Locator = this.detail.getByTestId('add-to-cart');
   readonly message: Locator = this.page.getByTestId('product-message');
 
+  // The page shows either the product or an error message. Wait for whichever appears.
   override async waitUntilReady(): Promise<void> {
-    await this.detail.or(this.message).filter({ visible: true }).first().waitFor();
+    const productOrMessage = this.detail.or(this.message);
+    await productOrMessage.filter({ visible: true }).first().waitFor();
   }
 
   async openProduct(id: number): Promise<void> {
-    await this.open({ id });
+    await this.page.goto(`/product?id=${id}`);
+    await this.waitUntilReady();
   }
 
   async addToCart(quantity = 1): Promise<void> {

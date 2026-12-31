@@ -16,21 +16,33 @@ export class SchemaValidator {
     for (const schema of schemas) this.ajv.addSchema(schema);
   }
 
+  /** `schema` is either the $id of a registered schema or a schema itself. */
   validate(schema: AnySchema | string, data: unknown): SchemaResult {
-    const validator = typeof schema === 'string' ? this.ajv.getSchema(schema) : this.compile(schema);
-    if (!validator) throw new Error(`Unknown schema "${JSON.stringify(schema)}"`);
-    const valid = validator(data);
-    return { valid, errors: valid ? [] : (validator.errors ?? []).map(describe) };
+    const check = typeof schema === 'string' ? this.ajv.getSchema(schema) : this.compile(schema);
+    if (!check) throw new Error(`Unknown schema "${JSON.stringify(schema)}"`);
+
+    if (check(data)) return { valid: true, errors: [] };
+
+    const errors = check.errors ?? [];
+    return { valid: false, errors: errors.map(describeError) };
   }
 
   private compile(schema: AnySchema) {
-    const id = typeof schema === 'object' && typeof schema.$id === 'string' ? schema.$id : undefined;
-    return (id && this.ajv.getSchema(id)) || this.ajv.compile(schema);
+    // Already compiled earlier? Then use that one.
+    if (typeof schema === 'object' && typeof schema.$id === 'string') {
+      const existing = this.ajv.getSchema(schema.$id);
+      if (existing) return existing;
+    }
+    return this.ajv.compile(schema);
   }
 }
 
-function describe(error: ErrorObject): string {
+// For example: "/items/0 must have required property 'sku'".
+function describeError(error: ErrorObject): string {
   const where = error.instancePath || '(root)';
-  const extra = error.keyword === 'additionalProperties' ? ` "${String(error.params.additionalProperty)}"` : '';
-  return `${where} ${error.message ?? error.keyword}${extra}`;
+  const problem = error.message ?? error.keyword;
+  if (error.keyword === 'additionalProperties') {
+    return `${where} ${problem} "${String(error.params.additionalProperty)}"`;
+  }
+  return `${where} ${problem}`;
 }

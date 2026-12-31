@@ -8,7 +8,9 @@ export class ProductsPage extends BasePage {
   readonly searchButton: Locator = this.page.getByTestId('search-button');
   readonly resultSummary: Locator = this.page.getByTestId('result-summary');
   readonly productCards: Locator = this.page.getByTestId('product-card');
+  readonly productNames: Locator = this.productCards.getByTestId('product-link');
 
+  // The products are loaded when the summary shows a number, for example "12 products".
   override async waitUntilReady(): Promise<void> {
     await this.resultSummary.filter({ hasText: /\d/ }).waitFor();
   }
@@ -18,8 +20,10 @@ export class ProductsPage extends BasePage {
     await this.searchButton.click();
   }
 
+  // The card of one product, found by its name.
   productCard(name: string): Locator {
-    return this.productCards.filter({ has: this.page.getByRole('link', { name, exact: true }) });
+    const link = this.page.getByRole('link', { name, exact: true });
+    return this.productCards.filter({ has: link });
   }
 
   async openProduct(name: string): Promise<void> {

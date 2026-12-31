@@ -3,6 +3,7 @@ import { MobileActions } from '../../mobile/mobile-actions';
 import type { MobileConfig } from '../../mobile/mobile-config';
 import { CartScreen } from './screens/cart.screen';
 import { CatalogScreen } from './screens/catalog.screen';
+import { CheckoutScreen } from './screens/checkout.screen';
 import { LoginScreen } from './screens/login.screen';
 import { NavigationBar } from './screens/navigation-bar';
 import { ProductScreen } from './screens/product.screen';
@@ -16,6 +17,7 @@ export class MyDemoApp {
   readonly catalog: CatalogScreen;
   readonly product: ProductScreen;
   readonly cart: CartScreen;
+  readonly checkout: CheckoutScreen;
   readonly login: LoginScreen;
   private readonly log = createLogger('mobile');
 
@@ -29,6 +31,7 @@ export class MyDemoApp {
     this.catalog = new CatalogScreen(ui, appPackage);
     this.product = new ProductScreen(ui, appPackage);
     this.cart = new CartScreen(ui, appPackage);
+    this.checkout = new CheckoutScreen(ui, appPackage);
     this.login = new LoginScreen(ui, appPackage);
   }
 

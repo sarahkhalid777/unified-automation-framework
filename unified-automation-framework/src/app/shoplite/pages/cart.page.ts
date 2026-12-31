@@ -46,13 +46,16 @@ export class CartPage extends BasePage {
     this.proceedToCheckout = page.getByTestId('proceed-to-checkout');
   }
 
+  // The page shows either the products or the "cart is empty" message. Wait for whichever appears.
   override async waitUntilReady(): Promise<void> {
-    await this.page.getByTestId('cart-content').or(this.emptyState).filter({ visible: true }).first().waitFor();
+    const products = this.page.getByTestId('cart-content');
+    const productsOrEmpty = products.or(this.emptyState);
+    await productsOrEmpty.filter({ visible: true }).first().waitFor();
   }
 
+  // The cart row of one product, found by its name.
   row(productName: string): CartRow {
-    return new CartRow(
-      this.rows.filter({ has: this.page.getByTestId('cart-item-name').getByText(productName, { exact: true }) }),
-    );
+    const name = this.page.getByTestId('cart-item-name').getByText(productName, { exact: true });
+    return new CartRow(this.rows.filter({ has: name }));
   }
 }

@@ -18,7 +18,9 @@ Referred to by code below.
 | **P-SIGNED** | P-CUST, and the browser starts already signed in as that customer (token placed in the page's storage, no UI login) | `signedInTest` fixture |
 | **P-MOB** | Android emulator running, My Demo App 2.3.0 installed, app data cleared and app relaunched before the test | `wdio.conf.ts`, `MyDemoApp.freshStart()` |
 
-**Products** are picked at random from the live catalogue among those with enough stock (`pickProduct`). They are never hard-coded. Expected names, prices and totals come from the catalogue data, and the framework's `Money` and `OrderPlan` calculate the amounts independently.
+**Products** are picked at random from the live catalogue among those with enough stock (`pickProduct`). They are never hard-coded. Expected names, prices and totals come from the API's catalogue data.
+
+**P-CART:** the `orderInCart` fixture puts two random products in the P-CUST customer's cart (1 of the first, 2 of the second) and returns the planned order (`Order`): lines, a generated address, subtotal, 8% tax and total.
 
 ---
 
@@ -26,169 +28,99 @@ Referred to by code below.
 
 ### WEB-AUTH-001 Registered customer logs in with valid credentials `@smoke`
 `tests/web/auth.spec.ts`
-- **Description:** A registered customer can log in through the login form.
-- **Preconditions:** P-APP, P-DATA, P-CUST (not signed in)
-- **Test data:** The P-CUST customer's generated email and password.
-- **Steps:** 1. Open `/login`. 2. Enter the email and password and submit.
-- **Expected results:**
-  - The browser is on the catalogue (`/`).
-  - The header greets the customer: "Hi, <first name>".
-  - The Logout button is visible and the Login link is hidden.
+- **Preconditions:** P-APP, P-CUST
+- **Steps:** Open `/login` and log in with the customer's email and password.
+- **Expected results:** The home page opens and the header shows "Hi, <first name>". The Logout button is visible and the Login link is hidden.
 
 ### WEB-AUTH-002 Login is rejected for a wrong password
 `tests/web/auth.spec.ts`
-- **Description:** A wrong password does not log the customer in.
-- **Preconditions:** P-APP, P-DATA, P-CUST
-- **Test data:** The customer's email, and their password with one extra character.
-- **Steps:** 1. Open `/login`. 2. Submit the email with the wrong password.
-- **Expected results:**
-  - The error shows "Email or password is incorrect".
-  - The browser stays on `/login`, and there is no greeting.
-  - No session token is stored in the browser.
+- **Preconditions:** P-APP, P-CUST
+- **Steps:** Log in with the correct email and the customer's password plus one extra character.
+- **Expected results:** "Email or password is incorrect" is shown. The browser stays on `/login`, with no greeting and no saved token.
 
 ### WEB-AUTH-003 Login is rejected for an unregistered email
 `tests/web/auth.spec.ts`
-- **Description:** An unknown email is rejected with the **same** message as a wrong password, so the form doesn't reveal which emails exist.
 - **Preconditions:** P-APP
-- **Test data:** A unique, never-registered email and a valid-format password.
-- **Steps:** 1. Open `/login`. 2. Submit the unregistered credentials.
-- **Expected results:**
-  - The same "Email or password is incorrect" message is shown.
-  - The browser stays on `/login`.
-  - No token is stored.
+- **Steps:** Log in with a unique, never-registered email and a valid-format password.
+- **Expected results:** The same message as for a wrong password. The browser stays on `/login` and no token is saved.
 
 ### WEB-AUTH-004 Logged-in customer logs out and loses access to the cart
 `tests/web/auth.spec.ts`
-- **Description:** Logging out ends the session and protects the cart page again.
 - **Preconditions:** P-APP, P-DATA, P-SIGNED
-- **Test data:** The P-CUST customer.
-- **Steps:** 1. Open the catalogue and confirm the greeting. 2. Click Logout in the header. 3. Open `/cart`.
-- **Expected results:**
-  - After logout: the browser is on `/login?loggedOut`, the notice "You have been logged out." is shown, the Login link is visible, and the token is removed.
-  - Opening `/cart` redirects to `/login?returnTo=/cart`.
+- **Steps:** 1. Open the catalogue and confirm the greeting. 2. Log out. 3. Open `/cart`.
+- **Expected results:** After step 2: `/login?loggedOut`, "You have been logged out.", the Login link is visible and the token is removed. Step 3 redirects to `/login?returnTo=/cart`.
 
 ### WEB-PROD-001 Search returns the matching products `@smoke`
 `tests/web/products.spec.ts`
-- **Description:** Search finds products by name, case-insensitively, and shows the same results as the API.
 - **Preconditions:** P-APP, P-DATA
-- **Test data:**
-  - The search term is the first word of a random product's name, in lower case.
-  - The expected results come from `GET /api/products?search=<term>`.
-- **Steps:** 1. Open the catalogue. 2. Search for the term.
-- **Expected results:**
-  - The summary reads "N result(s) for "<term>"", where N is the API's total.
-  - The product names listed equal the API's result, in order, and include the chosen product.
-  - The URL contains `?search=<term>`.
+- **Steps:** Search for the first word of a random product's name, in lower case. The expected result is the API's result for the same search.
+- **Expected results:** The result count and the product names, in order, equal the API's result. The chosen product is visible and the URL contains `?search=<term>`.
 
 ### WEB-PROD-002 Search with no matches shows an empty result
 `tests/web/products.spec.ts`
-- **Description:** A search that matches nothing shows an empty list, not an error.
 - **Preconditions:** P-APP
-- **Test data:** `no-such-product-<8 random characters>`.
-- **Steps:** 1. Open the catalogue. 2. Search for the term.
-- **Expected results:**
-  - The summary reads "0 results for "<term>"".
-  - No product cards are shown.
+- **Steps:** Search for `no-such-product-<8 random characters>`.
+- **Expected results:** "0 results for "<term>"" and no products.
 
 ### WEB-PROD-003 Product details match the catalogue data
 `tests/web/products.spec.ts`
-- **Description:** The product page shows exactly the product's data from the API.
 - **Preconditions:** P-APP, P-DATA
-- **Test data:** A random catalogue product, read from the API.
-- **Steps:** 1. Open the catalogue and check the product's listed price. 2. Open the product.
-- **Expected results:**
-  - The URL is `/product?id=<id>`.
-  - Name, SKU, category, description and formatted price equal the API data.
-  - The page title is "<name> | ShopLite".
-  - The stock shown is a number between the stock read after the page loaded and the stock read before it. Other tests may be buying the same product.
+- **Steps:** 1. Pick a random product from the API. 2. Check its price in the list. 3. Open it.
+- **Expected results:** The URL is `/product?id=<id>`. Name, SKU, category, description, price and page title match the API. The stock lies between the API values read before and after the page loaded, because other tests may buy the same product.
+
+### WEB-PROD-004 The page shows the products the API returns (mocked)
+`tests/web/products.spec.ts`
+- **Preconditions:** P-APP
+- **Steps:** Playwright answers the products request with one fake product. Open the home page.
+- **Expected results:** Only "Fake Demo Product" is shown, for $10.00.
 
 ### WEB-CART-001 Add a product to the cart from its detail page `@smoke`
 `tests/web/cart.spec.ts`
-- **Description:** Adding from the product page updates the badge, the cart page and the server-side cart.
-- **Preconditions:** P-APP, P-DATA, P-SIGNED (empty cart)
-- **Test data:** A random product with stock ≥ 10, quantity 2.
-- **Steps:** 1. Open the product page. 2. Add 2 to the cart. 3. Open `/cart`.
-- **Expected results:**
-  - The message "Added 2 to cart." is shown and the header badge shows 2.
-  - The cart has exactly one row, with quantity 2, the unit price, and line total = price × 2. The subtotal equals the line total.
-  - `GET /api/cart` holds one item with that product and quantity 2.
+- **Preconditions:** P-APP, P-DATA, P-SIGNED
+- **Steps:** 1. Open a random product. 2. Add 2 to the cart. 3. Open the cart.
+- **Expected results:** "Added 2 to cart." and the badge shows 2. The cart has one row with quantity 2, the unit price, and line total and subtotal = price × 2. The API returns the same cart.
 
 ### WEB-CART-002 Update the quantity of a cart item
 `tests/web/cart.spec.ts`
-- **Description:** Changing a quantity in the cart recalculates the totals and the badge.
-- **Preconditions:** P-APP, P-DATA, P-SIGNED
-- **Test data:** A random product, added once through the API.
-- **Steps:** 1. Open `/cart`. 2. Change the quantity from 1 to 3.
-- **Expected results:**
-  - The message "Updated <name>." is shown.
-  - The quantity is 3, and the line total and subtotal are price × 3.
-  - The header badge shows 3.
+- **Preconditions:** P-APP, P-DATA, P-SIGNED, one random product added through the API
+- **Steps:** Change the quantity from 1 to 3.
+- **Expected results:** "Updated <name>." Quantity 3, line total and subtotal = price × 3, badge 3.
 
 ### WEB-CART-003 Remove products until the cart is empty
 `tests/web/cart.spec.ts`
-- **Description:** Removing items updates the cart, and removing the last one shows the empty state.
-- **Preconditions:** P-APP, P-DATA, P-SIGNED
-- **Test data:** Two random products, one of each added through the API.
-- **Steps:** 1. Open `/cart` and confirm there are 2 rows. 2. Remove the first product. 3. Remove the second.
-- **Expected results:**
-  - After step 2: "Removed <name>." is shown, one row remains (the second product), the subtotal equals the second product's price, and the badge shows 1.
-  - After step 3: the empty-cart message is shown, there are no rows, and the badge shows 0.
+- **Preconditions:** P-APP, P-DATA, P-SIGNED, two random products added through the API
+- **Steps:** 1. Remove the first product. 2. Remove the second.
+- **Expected results:** After step 1: "Removed <name>.", only the second product is left, the subtotal is its price and the badge shows 1. After step 2: the empty-cart message, no rows, badge 0.
 
 ### WEB-CHK-001 Checkout with valid shipping details places the order `@smoke`
 `tests/web/checkout.spec.ts`
-- **Description:** A customer with a filled cart checks out successfully.
-- **Preconditions:** P-APP, P-DATA, P-SIGNED
-- **Test data:**
-  - Two random products, quantities 1 and 2, added through the API.
-  - A generated shipping address (`aShippingAddress()`).
-  - The expected subtotal, 8% tax and total are calculated by `OrderPlan`.
-- **Steps:** 1. Open `/checkout`. 2. Check the summary. 3. Fill in the shipping details and place the order.
-- **Expected results:**
-  - The summary lists both lines ("<qty> x <name> - <line total>"), and the subtotal, tax and total equal the plan.
-  - After placing the order, the browser is on `/confirmation?order=<number>` and the order number has a valid format.
-  - The confirmation panel is shown and the badge shows 0.
-  - The server-side cart is empty.
+- **Preconditions:** P-APP, P-DATA, P-SIGNED, P-CART
+- **Steps:** 1. Check the summary on `/checkout`. 2. Fill in the address and place the order.
+- **Expected results:** The lines, subtotal, tax and total equal the planned order. The confirmation page opens with a valid order number. The badge is 0 and the API returns an empty cart.
 
 ### WEB-CHK-002 Order confirmation shows the placed order
 `tests/web/checkout.spec.ts`
-- **Description:** The confirmation page and the order history show the order just placed.
-- **Preconditions:** P-APP, P-DATA, P-SIGNED
-- **Test data:** As WEB-CHK-001.
-- **Steps:** 1. Check out. 2. Read the confirmation page. 3. Open `/orders`.
-- **Expected results:**
-  - The confirmation shows the order number from the URL, status PLACED, both lines, the planned total, and the shipping address (postcode upper-cased).
-  - The order history has exactly one row for that order number, with PLACED and the total.
+- **Preconditions:** P-APP, P-DATA, P-SIGNED, P-CART
+- **Steps:** 1. Place the order. 2. Read the confirmation page. 3. Open the order history.
+- **Expected results:** The confirmation shows the order number from the URL, PLACED, the planned lines and total, and the address with the postcode in upper case. A screenshot is attached to the report. The history has one row for the order, with PLACED and the total.
 
 ### WEB-CHK-003 Checkout is blocked when shipping details are invalid
 `tests/web/checkout.spec.ts`
-- **Description:** Invalid shipping fields are reported per field, and no order is placed.
-- **Preconditions:** P-APP, P-DATA, P-SIGNED
-- **Test data:** A cart as in WEB-CHK-001. A shipping address with an empty name and the postcode "!!".
-- **Steps:** 1. Open `/checkout`. 2. Submit the invalid address.
-- **Expected results:**
-  - The form error reads "Request validation failed".
-  - The name error reads "Recipient name is required".
-  - The postcode error reads "Postcode must be 3-10 letters, digits, spaces or hyphens".
-  - The city has no error.
-  - The button is enabled again, the browser stays on `/checkout`, and the server-side cart still holds both items.
+- **Preconditions:** P-APP, P-DATA, P-SIGNED, P-CART
+- **Steps:** Submit the address with an empty name and the postcode `!!`.
+- **Expected results:** "Request validation failed", an error for the name and one for the postcode, none for the city. The button is enabled, the browser stays on `/checkout` and the API still has both products in the cart.
 
 ---
 
 ## API
 
-All API tests also check each response against its JSON schema (`toMatchSchema`). Error responses must match the error schema `{ error: { code, message, details? } }`.
+API tests check the main responses against a JSON schema (`toMatchSchema`). Error responses must match the error schema `{ error: { code, message, details? } }`.
 
 ### API-CUSTOMER-001 Create a customer `@smoke`
 `tests/api/customers.spec.ts`
-- **Description:** `POST /api/customers` registers a customer, and the new credentials work.
 - **Preconditions:** P-APP
-- **Test data:** A generated customer with an **upper-case** email and the phone `+1 555 010 0199`.
-- **Steps:** 1. POST the customer. 2. POST `/api/auth/login` with the same credentials.
-- **Expected results:**
-  - 201, and the body matches the customer schema. Email is stored lower-case. First name, last name and phone are as sent. `createdAt` = `updatedAt`.
-  - The `Location` header is `/api/customers/<id>`.
-  - Login returns 200, the session schema, and the same customer ID.
-- **Cleanup:** the customer is deleted.
+- **Steps:** 1. `POST /api/customers` with the email in upper case and a phone number. 2. Log in.
+- **Expected results:** 201, the customer schema and `Location: /api/customers/<id>`. The email is saved in lower case, the other fields as sent, and `createdAt` = `updatedAt`. Login returns 200, the session schema and the same customer ID. The customer is deleted afterwards.
 
 ### API-CUSTOMER-002 Retrieve the logged-in customer
 `tests/api/customers.spec.ts`
@@ -201,84 +133,45 @@ All API tests also check each response against its JSON schema (`toMatchSchema`)
 
 ### API-CUSTOMER-003 Update a customer with PUT and PATCH
 `tests/api/customers.spec.ts`
-- **Description:** PUT replaces the profile, PATCH changes only the fields sent, and the email can't be changed.
 - **Preconditions:** P-APP, P-CUST
-- **Test data:** Grace / Hopper / `+44 20 7946 0000`, then the last name Hopper-Murray, then no phone, then a new email.
-- **Steps:** 1. PUT the full profile. 2. PATCH the last name. 3. PUT without a phone. 4. PATCH the email.
-- **Expected results:**
-  1. 200, all fields as sent, email unchanged, `updatedAt` later than before.
-  2. 200, only the last name changed.
-  3. 200, phone is `null` (full replacement).
-  4. 400 `VALIDATION_ERROR`, and the stored email is unchanged.
+- **Steps:** 1. PUT the whole profile. 2. PATCH the last name. 3. PUT without a phone. 4. PATCH the email.
+- **Expected results:** 1. 200, the schema, all fields replaced, email unchanged, `updatedAt` later than before. 2. 200, only the last name changes. 3. 200, the phone is `null`. 4. 400 `VALIDATION_ERROR` and the saved email is unchanged.
 
 ### API-CUSTOMER-004 Registration is rejected: <case> (6 data-driven cases)
 `tests/api/customers.spec.ts`
-- **Description:** Invalid registrations return 400 and name every invalid field.
 - **Preconditions:** P-APP
-- **Test data:** A valid generated customer, changed once per case:
-
-  | Case | Field(s) reported |
-  |---|---|
-  | missing first name | `firstName` |
-  | malformed email (`not-an-email`) | `email` |
-  | password without a digit (`onlyletters`) | `password` |
-  | password shorter than 8 characters (`ab1`) | `password` |
-  | invalid phone (`call me`) | `phone` |
-  | empty body | `firstName`, `lastName`, `email`, `password` |
-- **Steps:** POST the invalid registration.
-- **Expected results:** 400, the error schema, code `VALIDATION_ERROR`, and `details[].field` equals exactly the fields listed.
+- **Steps:** POST a customer with: missing first name, malformed email, password without a digit, password shorter than 8 characters, invalid phone, or an empty body.
+- **Expected results:** 400, the error schema, `VALIDATION_ERROR`, and exactly the wrong fields are named (all four required fields for the empty body).
 
 ### API-CUSTOMER-005 Registration is rejected for an email that is already registered
 `tests/api/customers.spec.ts`
-- **Description:** Email uniqueness ignores letter case.
 - **Preconditions:** P-APP, P-CUST
-- **Test data:** A new customer whose email is the P-CUST email in upper case.
-- **Steps:** POST the registration.
-- **Expected results:** 409, the error schema, code `EMAIL_ALREADY_REGISTERED`.
+- **Steps:** POST a new customer with the P-CUST email in upper case.
+- **Expected results:** 409, the error schema, `EMAIL_ALREADY_REGISTERED`.
 
 ### API-CUSTOMER-006 Customer records are protected
 `tests/api/customers.spec.ts`
-- **Description:** Customer endpoints need a valid token, and a customer can only touch their own record.
-- **Preconditions:** P-APP, P-CUST, plus a second registered customer.
-- **Steps:**
-  1. GET own record without a token.
-  2. GET own record with a forged token (one extra character).
-  3. GET the other customer's record.
-  4. DELETE the other customer's record.
-- **Expected results:** 1–2: 401 `UNAUTHORIZED`. 3–4: 403 `FORBIDDEN`.
-- **Cleanup:** the second customer is deleted.
+- **Preconditions:** P-APP, P-CUST, a second customer
+- **Steps:** 1. GET own record without a token. 2. GET it with a forged token. 3. GET the other customer. 4. DELETE the other customer.
+- **Expected results:** 1 and 2: 401 `UNAUTHORIZED`. 3 and 4: 403 `FORBIDDEN`.
 
 ### API-CUSTOMER-007 Delete a customer
 `tests/api/customers.spec.ts`
-- **Description:** A customer can delete their own account, and it is gone everywhere.
-- **Preconditions:** P-APP, plus a customer registered and logged in by the test.
-- **Steps:** 1. `DELETE /api/customers/<id>`. 2. GET the record with the same (still validly signed) token. 3. Log in again.
-- **Expected results:**
-  1. 204 with no body.
-  2. 404.
-  3. 401.
+- **Preconditions:** P-APP, P-CUST
+- **Steps:** 1. DELETE the customer. 2. GET the record. 3. Log in.
+- **Expected results:** 1. 204 with no body. 2. 404. 3. 401.
 
 ### API-PRODUCT-001 List, search and filter products `@smoke`
 `tests/api/products.spec.ts`
-- **Description:** The full catalogue is the oracle for search and filter results.
 - **Preconditions:** P-APP, P-DATA
-- **Test data:**
-  - The first word of the first product's name, upper-cased.
-  - The last product's category.
-  - `zz-no-such-product-zz`.
-- **Steps:** 1. GET all products. 2. Search for the term. 3. Filter by the category. 4. Search for the non-matching term.
-- **Expected results:**
-  1. 200, the list schema, more than 0 items, `total` = item count, and IDs unique.
-  2. The same IDs as the products whose name, description or SKU contains the term (any case), with a matching `total`.
-  3. Exactly the products in that category.
-  4. 200 with `{ items: [], total: 0 }`.
+- **Steps:** 1. List all products. 2. Search for the first word of the first product's name, in upper case. 3. Filter by the last product's category. 4. Search for `zz-no-such-product-zz`.
+- **Expected results:** 1. 200, the list schema, at least one product, a correct total and unique IDs. 2 and 3. The same products as filtering the full list in the test. 4. 200 with an empty list.
 
 ### API-PRODUCT-002 Retrieve a product by id
 `tests/api/products.spec.ts`
 - **Preconditions:** P-APP, P-DATA
-- **Test data:** A random product from the list.
-- **Steps:** `GET /api/products/<id>`.
-- **Expected results:** 200, the product schema, and every field equals the listed product. Stock is excluded because it can change between the calls.
+- **Steps:** GET a random product from the list by its ID.
+- **Expected results:** 200, the product schema, and every field equals the listed product. The stock may differ because other tests place orders.
 
 ### API-PRODUCT-003 Product lookup is rejected for id "<id>" (4 data-driven cases)
 `tests/api/products.spec.ts`
@@ -296,91 +189,45 @@ All API tests also check each response against its JSON schema (`toMatchSchema`)
 
 ### API-CART-001 Create a cart `@smoke`
 `tests/api/cart.spec.ts`
-- **Description:** Creating a cart is idempotent: each customer has one open cart.
 - **Preconditions:** P-APP, P-CUST
 - **Steps:** 1. `POST /api/cart`. 2. POST again. 3. `GET /api/cart`.
-- **Expected results:**
-  1. 201, the cart schema, own customer ID, status OPEN, no items, count 0, subtotal 0.
-  2. 200 with the same cart ID.
-  3. The same cart ID.
+- **Expected results:** 1. 201, the cart schema, own customer ID, OPEN and empty. 2. 200 with the same cart ID. 3. The same cart ID.
 
 ### API-CART-002 Add, update and remove cart items
 `tests/api/cart.spec.ts`
-- **Description:** Every cart operation, with the totals recalculated by the test after each step.
 - **Preconditions:** P-APP, P-DATA, P-CUST
-- **Test data:** Two random products with stock ≥ 10.
-- **Steps:**
-  1. Add 2 of product A.
-  2. Add 1 more of A.
-  3. Add B without a quantity.
-  4. Set A to 1.
-  5. Remove B.
-  6. Clear the cart.
-- **Expected results:**
-  1. 201, the cart schema, and one item with A's ID, SKU, quantity 2 and catalogue price.
-  2. A's quantity is 3.
-  3. 201, B's quantity is 1 (the default), and the item count is 4.
-  4. 200, A's quantity is 1.
-  5. 200, only A remains.
-  6. 200, no items, count 0, subtotal 0.
-  - After every change: each line total = unit price × quantity, count = sum of quantities, subtotal = sum of line totals.
+- **Steps:** 1. Add 2 of product A. 2. Add 1 more. 3. Add product B without a quantity. 4. Set A to 1. 5. Remove B. 6. Clear the cart.
+- **Expected results:** 1. 201, the cart schema, A's ID, SKU, price and quantity 2. 2. Quantity 3. 3. B has quantity 1, count 4. 4. A has quantity 1. 5. Only A is left. 6. Empty cart. The test recalculates the line totals, count and subtotal after steps 1, 3, 4 and 5.
 
 ### API-CART-003 Invalid cart operations are rejected
 `tests/api/cart.spec.ts`
 - **Preconditions:** P-APP, P-DATA, P-CUST
-- **Test data and expected results:**
-
-  | Case | Expected |
-  |---|---|
-  | Quantity 0 | 400 `VALIDATION_ERROR` |
-  | Quantity 100 (the maximum is 99) | 400 `VALIDATION_ERROR` |
-  | Unknown product ID | 404 `NOT_FOUND` |
-  | Update an item not in the cart | 404 `NOT_FOUND` |
-  | No token | 401 `UNAUTHORIZED` |
-  | More than the available stock (only when some product has < 99 in stock) | 409 `INSUFFICIENT_STOCK` |
-
-  Each response must also match the error schema. Afterwards, the cart is still empty.
+- **Steps:** Send quantity 0, quantity 100, an unknown product, an update for a product not in the cart, a request without a token, and more than the stock (when a product has less than 99).
+- **Expected results:** 400, 400, 404, 404, 401 and 409 `INSUFFICIENT_STOCK`, each with the error schema and code. The cart is still empty.
 
 ### API-ORDER-001 Create an order from the cart `@smoke`
 `tests/api/orders.spec.ts`
-- **Description:** Placing an order checks out the cart with correct amounts, normalised shipping data and reduced stock.
-- **Preconditions:** P-APP, P-DATA, P-CUST
-- **Test data:**
-  - Two random products, quantities 1 and 2, added through the API.
-  - A generated address with the postcode `sw1a 1aa`, sent with the city padded with spaces.
-  - Stock is read before placing the order.
-- **Steps:** `POST /api/orders` with the shipping details.
-- **Expected results:**
-  - 201, the order schema, and `Location: /api/orders/<order number>`.
-  - Own customer ID, status PLACED, currency USD. Shipping details are stored trimmed, with the postcode `SW1A 1AA`.
-  - The order number's embedded date equals the creation date.
-  - The lines (product, name, quantity, unit price, line total), subtotal, 8% tax and total equal `OrderPlan`.
-  - The customer now has a new, empty cart with a different ID.
-  - Each product's stock has gone down by at least the quantity ordered.
+- **Preconditions:** P-APP, P-DATA, P-CUST, P-CART
+- **Steps:** `POST /api/orders` with the postcode in lower case and spaces around the city.
+- **Expected results:** 201, the order schema and the `Location` header. Own customer ID, PLACED, USD. The address is cleaned up. The order number contains the order's date. Lines, subtotal, tax and total equal the planned order. The customer has a new, empty cart and each stock went down by at least the ordered quantity.
 
 ### API-ORDER-002 Retrieve an order and the order history
 `tests/api/orders.spec.ts`
-- **Preconditions:** P-APP, P-DATA, P-CUST, plus one order placed through the API.
-- **Steps:** 1. `GET /api/orders/<number>`. 2. `GET /api/orders`.
-- **Expected results:**
-  1. 200, the order schema, and the body equals the order as placed.
-  2. 200, the list schema, and exactly `{ total: 1, items: [{ orderNumber, status: PLACED, totalCents, createdAt }] }`.
+- **Preconditions:** P-APP, P-DATA, P-CUST, P-CART, one order placed
+- **Steps:** 1. GET the order. 2. GET the order history.
+- **Expected results:** 1. 200, the order schema, and the same order as placed. 2. 200, the list schema, and exactly this one order.
 
 ### API-ORDER-003 Invalid order submissions are rejected
 `tests/api/orders.spec.ts`
 - **Preconditions:** P-APP, P-DATA, P-CUST
-- **Steps and expected results:**
-  1. Order with an empty cart → 422 `EMPTY_CART`.
-  2. Fill the cart, then order with every shipping field blank or invalid → 400 `VALIDATION_ERROR` listing all five fields: `shipping.address`, `.city`, `.country`, `.name`, `.postcode`.
-  3. Order without a token → 401 `UNAUTHORIZED`.
-  4. Afterwards, no order exists and the cart still holds 2 items.
+- **Steps:** 1. Order with an empty cart. 2. Add two products, then order with every address field blank or invalid. 3. Order without a token.
+- **Expected results:** 1. 422 `EMPTY_CART`. 2. 400 naming all five address fields. 3. 401. No order exists and both products are still in the cart.
 
 ### API-ORDER-004 A customer cannot read another customer's order
 `tests/api/orders.spec.ts`
-- **Description:** Orders are private. The response doesn't even confirm that the order exists.
-- **Preconditions:** P-APP, P-DATA, P-CUST with one placed order, plus a second customer.
-- **Steps:** As the second customer, `GET /api/orders/<first customer's order number>`.
-- **Expected results:** 404 `NOT_FOUND`. It is deliberately not 403.
+- **Preconditions:** P-APP, P-DATA, P-CUST, P-CART, one order placed, a second customer
+- **Steps:** As the second customer, GET the first customer's order.
+- **Expected results:** 404 `NOT_FOUND`. Not 403, so the response doesn't reveal that the order exists.
 
 ---
 
@@ -533,7 +380,7 @@ All API tests also check each response against its JSON schema (`toMatchSchema`)
   5. The badge shows 2.
   7. 200, the order schema, and the customer ID from step 1.
   8. The row exists and belongs to the same customer.
-  9. The UI, API and database snapshots each equal one expected snapshot, calculated independently by `OrderPlan`: order number, status PLACED, lines (name, quantity, line total), total, and ship-to text.
+  9. The UI, API and database snapshots each equal one expected snapshot, calculated independently by `Order`: order number, status PLACED, lines (name, quantity, line total), total, and ship-to text.
 - **Cleanup:** the customer is deleted, which cascades to their order.
 
 ### INT-CUSTOMER-001 A customer created through the API logs in through the UI, and loses access once deleted
@@ -593,26 +440,20 @@ The demo users are the ones the app prints on its own login screen: `bod@example
 ### MOB-APP-001 The app launches on the product catalogue with an empty cart `@smoke`
 `tests/mobile/catalog.spec.ts`
 - **Preconditions:** P-MOB
-- **Steps:** Launch the app (fresh state).
-- **Expected results:**
-  - The catalogue screen is shown with at least one product.
-  - Every visible product has a non-empty name and a price > 0.
-  - The cart badge shows 0.
+- **Steps:** Launch the app.
+- **Expected results:** The product list is shown, every visible product has a name and a price, and the cart is empty.
 
 ### MOB-PROD-001 A product can be found in the catalogue by name
 `tests/mobile/catalog.spec.ts`
-- **Description:** Stands in for "search for a product". The app has no search box (finding MDA-4).
 - **Preconditions:** P-MOB
-- **Test data:** "Sauce Labs Bike Light".
-- **Steps:** Scroll the catalogue until the product is visible, then read its tile.
-- **Expected results:** The name matches and the price is > 0.
+- **Steps:** Scroll the list to "Sauce Labs Bike Light". The app has no search box (finding MDA-4).
+- **Expected results:** The product is found and its price is more than 0.
 
 ### MOB-PROD-002 Product details show the name and price listed in the catalogue
 `tests/mobile/catalog.spec.ts`
 - **Preconditions:** P-MOB
-- **Test data:** "Sauce Labs Backpack".
-- **Steps:** 1. Read the product's tile in the catalogue. 2. Open the product. 3. Read the details screen.
-- **Expected results:** The same name and price as the catalogue, with quantity 1.
+- **Steps:** 1. Read "Sauce Labs Backpack" in the list. 2. Open it.
+- **Expected results:** The details screen shows the same name and price as the list, and quantity 1.
 
 ### MOB-AUTH-001 A valid user logs in and returns to the catalogue `@smoke`
 `tests/mobile/login.spec.ts`
@@ -631,11 +472,8 @@ The demo users are the ones the app prints on its own login screen: `bod@example
 ### MOB-AUTH-003 A locked-out user cannot log in
 `tests/mobile/login.spec.ts`
 - **Preconditions:** P-MOB, login screen
-- **Test data:** The locked-out demo user.
-- **Steps:** Enter the credentials and tap Login.
-- **Expected results:**
-  - The error reads "Sorry this user has been locked out."
-  - The login screen is still shown, and the user is not logged in.
+- **Steps:** Log in as the locked-out demo user.
+- **Expected results:** "Sorry this user has been locked out." The login screen is still shown and the user is not logged in.
 
 ### MOB-CART-001 Adding a product updates the cart badge with the quantity `@smoke`
 `tests/mobile/cart.spec.ts`
@@ -646,13 +484,15 @@ The demo users are the ones the app prints on its own login screen: `bod@example
 
 ### MOB-CART-002 The cart lists each product with its quantity and the correct total
 `tests/mobile/cart.spec.ts`
-- **Preconditions:** P-MOB (empty cart)
-- **Test data:** "Sauce Labs Backpack" × 2 and "Sauce Labs Backpack (orange)" × 1. Prices are read from each details screen.
-- **Steps:** 1. Add both products. 2. Open the cart.
-- **Expected results:**
-  - The badge shows 2, then 3.
-  - Each cart line equals `{ name, unit price, quantity }`.
-  - The summary shows 3 items, with total = backpack price × 2 + orange price, calculated with `Money`.
+- **Preconditions:** P-MOB
+- **Steps:** 1. Add 2 "Sauce Labs Backpack" and 1 "Sauce Labs Backpack (orange)", reading each price from the details screen. 2. Open the cart.
+- **Expected results:** The badge shows 2, then 3. Each line has the right name, price and quantity. The summary shows 3 items and the total calculated from the prices.
+
+### MOB-CHK-001 A customer logs in, adds a product and checks out
+`tests/mobile/checkout.spec.ts`
+- **Preconditions:** P-MOB
+- **Steps:** 1. Log in as the demo user. 2. Add 1 "Sauce Labs Backpack" to the cart. 3. Open the cart and proceed to checkout. 4. Enter the address and the test card. 5. Place the order.
+- **Expected results:** The cart badge shows 1. The last screen shows "Checkout Complete".
 
 ---
 
@@ -686,8 +526,8 @@ These test the framework itself. They need no application, no browser and no dat
 | FW-DATA-002 | `Money` rejects negative, fractional and non-numeric values |
 | FW-DATA-003 | Generated customers have unique emails and passwords that satisfy ShopLite's rule |
 | FW-DATA-004 | Builder overrides change only the field set |
-| FW-DATA-005 | `OrderPlan` calculates line totals, subtotal, 8% tax and total from catalogue prices |
-| FW-DATA-006 | The order builder rejects an order with no products, or the same product twice |
+| FW-DATA-005 | `Order` calculates line totals, subtotal, 8% tax and total from catalogue prices |
+| FW-DATA-006 | `Order` rejects an order with no products, or the same product twice |
 | FW-VO-001 | `Email` trims, lower-cases and compares case-insensitively; it rejects invalid addresses |
 | FW-VO-002 | `OrderNumber` accepts `SL-YYYYMMDD-XXXXXX` only, and exposes the date |
 | FW-VO-003 | A product ID cannot be passed where a customer ID is expected. Checked at compile time by `tsc` through a `@ts-expect-error` line |

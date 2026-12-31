@@ -8,8 +8,10 @@ export class OrdersPage extends BasePage {
   readonly rows: Locator = this.table.locator('tbody tr');
   readonly emptyState: Locator = this.page.getByTestId('orders-empty');
 
+  // The page shows either the orders or the "no orders" message. Wait for whichever appears.
   override async waitUntilReady(): Promise<void> {
-    await this.table.or(this.emptyState).filter({ visible: true }).first().waitFor();
+    const ordersOrEmpty = this.table.or(this.emptyState);
+    await ordersOrEmpty.filter({ visible: true }).first().waitFor();
   }
 
   row(orderNumber: string): Locator {

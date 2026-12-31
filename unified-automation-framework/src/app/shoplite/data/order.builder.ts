@@ -1,65 +1,66 @@
-import { aShippingAddress, type ShippingAddress } from '../../../data/builders/shipping-address.builder';
-import { Money } from '../../../data/value-objects/money';
+import type { ShippingAddress } from '../../../data/builders/shipping-address.builder';
 import { TAX_RATE } from '../business-rules';
 import type { Product } from '../model';
 
-export interface OrderLine {
-  readonly product: Product;
-  readonly quantity: number;
-  readonly lineTotal: Money;
-}
+// Works out what an order SHOULD cost. The tests compare it with what the shop shows.
+// All prices are in cents: 5999 means $59.99.
 
-/**
- * What a test intends to buy, plus the amounts ShopLite should charge for it.
- * Expected totals are worked out here once, from catalogue prices and the tax rule,
- * rather than in each test that places an order.
- */
-export class OrderPlan {
-  readonly subtotal: Money;
-  readonly tax: Money;
-  readonly total: Money;
+// One line of the order: a product and how many of it.
+export class OrderLine {
+  product: Product;
+  quantity: number;
 
-  constructor(
-    readonly lines: readonly OrderLine[],
-    readonly shipping: ShippingAddress,
-  ) {
-    this.subtotal = Money.sum(lines.map((line) => line.lineTotal));
-    this.tax = this.subtotal.percent(TAX_RATE);
-    this.total = this.subtotal.plus(this.tax);
+  constructor(product: Product, quantity: number) {
+    this.product = product;
+    this.quantity = quantity;
   }
 
-  get itemCount(): number {
-    return this.lines.reduce((sum, line) => sum + line.quantity, 0);
+  getPrice() {
+    return this.product.priceCents * this.quantity;
   }
 }
 
-export class OrderBuilder {
-  private readonly lines: OrderLine[] = [];
-  private shipping: ShippingAddress = aShippingAddress().build();
+// A basket holds products.
+export class Basket {
+  lines: OrderLine[] = [];
 
-  withProduct(product: Product, quantity = 1): this {
-    if (this.lines.some((line) => line.product.id === product.id)) {
-      throw new Error(`${product.sku} is already in this order; give the total quantity in one call`);
+  addProduct(product: Product, quantity: number) {
+    for (const line of this.lines) {
+      if (line.product.id === product.id) {
+        throw new Error('This product is already in the basket');
+      }
     }
-    this.lines.push({ product, quantity, lineTotal: Money.ofCents(product.priceCents).times(quantity) });
-    return this;
+    this.lines.push(new OrderLine(product, quantity));
   }
 
-  /** Quantities 1, 2, 3... in the order given - a varied basket in one call. */
-  withProducts(products: readonly Product[]): this {
-    products.forEach((product, index) => this.withProduct(product, index + 1));
-    return this;
-  }
+  getSubtotal() {
+    if (this.lines.length === 0) {
+      throw new Error('Add at least one product');
+    }
 
-  shippingTo(address: ShippingAddress): this {
-    this.shipping = address;
-    return this;
-  }
-
-  build(): OrderPlan {
-    if (this.lines.length === 0) throw new Error('An order needs at least one product');
-    return new OrderPlan([...this.lines], { ...this.shipping });
+    let subtotal = 0;
+    for (const line of this.lines) {
+      subtotal = subtotal + line.getPrice();
+    }
+    return subtotal;
   }
 }
 
-export const anOrder = (): OrderBuilder => new OrderBuilder();
+// INHERITANCE: an order is a basket, plus an address and tax.
+// It gets lines, addProduct() and getSubtotal() from Basket.
+export class Order extends Basket {
+  shipping: ShippingAddress;
+
+  constructor(shipping: ShippingAddress) {
+    super(); // first create the Basket part
+    this.shipping = shipping;
+  }
+
+  getTax() {
+    return Math.round(this.getSubtotal() * TAX_RATE); // 8%, rounded to a whole cent
+  }
+
+  getTotal() {
+    return this.getSubtotal() + this.getTax();
+  }
+}

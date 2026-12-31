@@ -114,7 +114,8 @@ export class ProductRepository {
    */
   deleteTestProduct(id: ProductId): Promise<void> {
     return this.db.transaction(async (tx) => {
-      const sku = (await tx.one<{ sku: string }>('SELECT sku FROM products WHERE id = $1', [id])).sku;
+      // Safety check: never delete a real product.
+      const { sku } = await tx.one<{ sku: string }>('SELECT sku FROM products WHERE id = $1', [id]);
       if (!sku.startsWith(TEST_PRODUCT_SKU_PREFIX)) throw new Error(`Refusing to delete non-test product ${sku}`);
       await tx.execute('DELETE FROM cart_items WHERE product_id = $1', [id]);
       await tx.execute('DELETE FROM order_items WHERE product_id = $1', [id]);

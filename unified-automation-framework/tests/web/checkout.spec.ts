@@ -1,27 +1,14 @@
-import { MESSAGES } from '@framework/app/shoplite/business-rules';
-import { pickProducts } from '@framework/app/shoplite/catalogue';
-import { anOrder, type OrderLine, type OrderPlan } from '@framework/app/shoplite/data/order.builder';
-import type { AuthSession } from '@framework/app/shoplite/model';
-import type { ShopLiteApi } from '@framework/app/shoplite/shoplite-api';
+import { toDollars } from '@framework/app/shoplite/price';
 import { OrderNumber } from '@framework/app/shoplite/value-objects/order-number';
-import { aShippingAddress } from '@framework/data/builders/shipping-address.builder';
 import { expect, signedInTest as test } from '@framework/fixtures/web.fixtures';
-import type { Locator } from '@playwright/test';
 
-// Two products, quantities 1 and 2, added through the API - the cart UI has its own tests.
-async function cartReadyForCheckout(api: ShopLiteApi, session: AuthSession): Promise<OrderPlan> {
-  const plan = anOrder().withProducts(await pickProducts(api, 2)).build();
-  await api.fillCart(session, plan);
-  return plan;
-}
-
-const lineText = (line: OrderLine) => `${line.quantity} x ${line.product.name} - ${line.lineTotal.format()}`;
-
-// Line order on the page follows the database collation, so compare as sets.
-async function expectLines(locator: Locator, lines: readonly OrderLine[]): Promise<void> {
-  await expect(locator).toHaveCount(lines.length);
-  expect((await locator.allTextContents()).sort()).toEqual(lines.map(lineText).sort());
-}
+// Before each test, the "orderInCart" fixture puts two random products in the cart (1 of the first, 2 of the second).
+// It gives the test:
+//   orderInCart.lines          - the products and how many of each
+//   orderInCart.shipping       - a random address
+//   orderInCart.getSubtotal()  - what the products should cost
+//   orderInCart.getTax()       - 8% tax
+//   orderInCart.getTotal()     - what the customer should pay
 
 test.describe('Checkout', { tag: ['@web', '@checkout'] }, () => {
   test('WEB-CHK-001 checkout with valid shipping details places the order', { tag: '@smoke' }, async ({
@@ -30,65 +17,91 @@ test.describe('Checkout', { tag: ['@web', '@checkout'] }, () => {
     confirmationPage,
     shopApi,
     customerAccount,
+    orderInCart, 
   }) => {
-    const plan = await cartReadyForCheckout(shopApi, customerAccount.session);
-
-    await test.step('Order summary shows the cart lines, 8% tax and total', async () => {
+    await test.step('The checkout page shows both products', async () => {
       await checkoutPage.open();
-      await expectLines(checkoutPage.summaryLines, plan.lines);
-      await expect(checkoutPage.subtotal).toHaveText(plan.subtotal.format());
-      await expect(checkoutPage.tax).toHaveText(plan.tax.format());
-      await expect(checkoutPage.total).toHaveText(plan.total.format());
+      await expect(checkoutPage.summaryLines).toHaveCount(orderInCart.lines.length);
+
+      for (const line of orderInCart.lines) {
+        // For example: "2 x City Commuter Tote - $49.98"
+        const price = toDollars(line.getPrice());
+        const text = `${line.quantity} x ${line.product.name} - ${price}`;
+        await expect(checkoutPage.summaryLines.filter({ hasText: text })).toHaveCount(1);
+      }
     });
 
-    await test.step('Submit valid shipping details', async () => {
-      await checkoutPage.fillShipping(plan.shipping);
+    await test.step('The checkout page shows the right amounts', async () => {
+      await expect(checkoutPage.subtotal).toHaveText(toDollars(orderInCart.getSubtotal()));
+      await expect(checkoutPage.tax).toHaveText(toDollars(orderInCart.getTax()));
+      await expect(checkoutPage.total).toHaveText(toDollars(orderInCart.getTotal()));
+    });
+
+    await test.step('Fill in the address and place the order', async () => {
+      await checkoutPage.fillShipping(orderInCart.shipping);
       await checkoutPage.placeOrder();
     });
 
-    await test.step('Customer is sent to the confirmation page and the cart is emptied', async () => {
-      await expect(page).toHaveURL(
-        (url) => url.pathname === '/confirmation' && OrderNumber.isValid(url.searchParams.get('order') ?? ''),
-      );
+    await test.step('The confirmation page opens with a valid order number', async () => {
+      await expect(page).toHaveURL(/\/confirmation\?order=/);
+      const orderNumber = confirmationPage.orderNumberFromUrl();
+      expect(OrderNumber.isValid(orderNumber.value)).toBe(true);
       await expect(confirmationPage.panel).toBeVisible();
+    });
+
+    await test.step('The cart is empty on the website and in the API', async () => {
       await expect(confirmationPage.header.cartCount).toHaveText('0');
-      expect((await shopApi.getCart(customerAccount.session)).items).toEqual([]);
+      const cart = await shopApi.getCart(customerAccount.session);
+      expect(cart.items).toEqual([]);
     });
   });
 
-  test('WEB-CHK-002 order confirmation shows the placed order', async ({
-    page,
-    checkoutPage,
-    confirmationPage,
-    ordersPage,
-    shopApi,
-    customerAccount,
-  }) => {
-    const plan = await cartReadyForCheckout(shopApi, customerAccount.session);
+  test('WEB-CHK-002 order confirmation shows the placed order', async (
+    { page, checkoutPage, confirmationPage, ordersPage, orderInCart },
+    testInfo,
+  ) => {
+    const total = toDollars(orderInCart.getTotal());
 
-    await checkoutPage.open();
-    await checkoutPage.fillShipping(plan.shipping);
-    await checkoutPage.placeOrder();
-    await expect(page).toHaveURL((url) => url.pathname === '/confirmation');
-    const orderNumber = confirmationPage.orderNumberFromUrl();
-
-    await test.step('Confirmation lists order number, status, items, total and shipping address', async () => {
-      await expect(confirmationPage.orderNumber).toHaveText(orderNumber.value);
-      await expect(confirmationPage.status).toHaveText('PLACED');
-      await expectLines(confirmationPage.items, plan.lines);
-      await expect(confirmationPage.total).toHaveText(plan.total.format());
-      // The API stores postcodes upper-cased.
-      await expect(confirmationPage.shipping).toHaveText(
-        `${plan.shipping.name}, ${plan.shipping.address}, ${plan.shipping.city} ${plan.shipping.postcode.toUpperCase()}, ${plan.shipping.country}`,
-      );
+    await test.step('Place the order', async () => {
+      await checkoutPage.open();
+      await checkoutPage.fillShipping(orderInCart.shipping);
+      await checkoutPage.placeOrder();
+      await expect(page).toHaveURL(/\/confirmation\?order=/);
     });
 
-    await test.step('The order appears in the order history', async () => {
+    const orderNumber = confirmationPage.orderNumberFromUrl().value;
+
+    await test.step('The confirmation page shows the order number, status and total', async () => {
+      await expect(confirmationPage.orderNumber).toHaveText(orderNumber);
+      await expect(confirmationPage.status).toHaveText('PLACED');
+      await expect(confirmationPage.total).toHaveText(total);
+    });
+
+    await test.step('The confirmation page shows both products', async () => {
+      await expect(confirmationPage.items).toHaveCount(2);
+
+      for (const line of orderInCart.lines) {
+        const price = toDollars(line.getPrice());
+        const text = `${line.quantity} x ${line.product.name} - ${price}`;
+        await expect(confirmationPage.items.filter({ hasText: text })).toHaveCount(1);
+      }
+    });
+
+    await test.step('The confirmation page shows the address', async () => {
+      const { name, address, city, postcode, country } = orderInCart.shipping;
+      const savedPostcode = postcode.toUpperCase(); // the shop saves postcodes in upper case
+      await expect(confirmationPage.shipping).toHaveText(`${name}, ${address}, ${city} ${savedPostcode}, ${country}`);
+    });
+
+    // SCREENSHOT: attached to the HTML report, also when the test passes.
+    await testInfo.attach('order confirmation', { body: await page.screenshot(), contentType: 'image/png' });
+
+    await test.step('The order is in the order history', async () => {
       await ordersPage.open();
-      const row = ordersPage.row(orderNumber.value);
+      const row = ordersPage.row(orderNumber);
       await expect(row).toHaveCount(1);
       await expect(row).toContainText('PLACED');
-      await expect(row).toContainText(plan.total.format());
+      await expect(row).toContainText(total);
     });
   });
 
@@ -97,22 +110,27 @@ test.describe('Checkout', { tag: ['@web', '@checkout'] }, () => {
     checkoutPage,
     shopApi,
     customerAccount,
+    orderInCart,
   }) => {
-    const plan = await cartReadyForCheckout(shopApi, customerAccount.session);
-
     await checkoutPage.open();
-    await expect(checkoutPage.total).toHaveText(plan.total.format());
-    await checkoutPage.fillShipping(aShippingAddress().withName('').withPostcode('!!').build());
+    await expect(checkoutPage.total).toHaveText(toDollars(orderInCart.getTotal()));
+
+    // Use the same address, but with an empty name and a wrong postcode.
+    await checkoutPage.fillShipping({ ...orderInCart.shipping, name: '', postcode: '!!' });
     await checkoutPage.placeOrder();
 
-    await expect(checkoutPage.error).toHaveText(MESSAGES.validationFailed);
+    // The page shows one general error and one error for each wrong field. The city is fine.
+    await expect(checkoutPage.error).toHaveText('Request validation failed');
     await expect(checkoutPage.fieldError('name')).toHaveText('Recipient name is required');
     await expect(checkoutPage.fieldError('postcode')).toHaveText('Postcode must be 3-10 letters, digits, spaces or hyphens');
     await expect(checkoutPage.fieldError('city')).toBeEmpty();
-    await expect(checkoutPage.placeOrderButton).toBeEnabled();
-    await expect(page).toHaveURL((url) => url.pathname === '/checkout');
 
-    const serverCart = await shopApi.getCart(customerAccount.session);
-    expect(serverCart.items).toHaveLength(plan.lines.length);
+    // The customer stays on the checkout page and can try again.
+    await expect(checkoutPage.placeOrderButton).toBeEnabled();
+    await expect(page).toHaveURL('/checkout');
+
+    // No order was placed: the API still has both products in the cart.
+    const cart = await shopApi.getCart(customerAccount.session);
+    expect(cart.items).toHaveLength(2);
   });
 });

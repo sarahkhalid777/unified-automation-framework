@@ -19,8 +19,12 @@ export class CleanupRegistry {
 
   /** Runs every task and returns the descriptions of those that failed. */
   async runAll(logger: Logger): Promise<string[]> {
+    // Newest first. The list is emptied, so every task runs only once.
+    const tasks = [...this.tasks].reverse();
+    this.tasks.length = 0;
+
     const failed: string[] = [];
-    for (const task of this.tasks.splice(0).reverse()) {
+    for (const task of tasks) {
       try {
         await task.run();
       } catch (error) {

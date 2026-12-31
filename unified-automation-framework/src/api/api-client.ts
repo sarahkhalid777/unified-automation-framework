@@ -78,94 +78,107 @@ export class ApiClient {
     return this.send<T>('DELETE', path, options);
   }
 
+  // Every request goes through here: send it, read the answer, and record both for the failure report.
   async send<T>(method: HttpMethod, path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
-    const relativePath = path.replace(/^\/+/, '');
-    const correlationId = `${this.settings.correlationPrefix}.${++ApiClient.sequence}`;
+    const relativePath = path.replace(/^\/+/, ''); // "/cart" -> "cart"
+    const correlationId = this.nextCorrelationId();
     const started = Date.now();
-    const call = () =>
-      this.request.fetch(relativePath, {
-        method,
-        headers: {
-          Accept: 'application/json',
-          [this.settings.correlationHeader]: correlationId,
-          ...this.auth.headers(),
-          ...options.headers,
-        },
-        ...(options.params ? { params: options.params } : {}),
-        ...(options.data === undefined ? {} : { data: options.data }),
-        timeout: options.timeoutMs ?? this.settings.timeoutMs,
-      });
 
-    let raw: APIResponse;
+    // 1. Send the request.
+    let rawResponse: APIResponse;
     try {
-      raw = await this.withConnectionResetRetry(method, relativePath, call);
+      rawResponse = await this.fetchWithRetry(method, relativePath, correlationId, options);
     } catch (error) {
-      this.record({ correlationId, method, path: relativePath, status: 'NETWORK_ERROR', started, options, error });
+      // No answer at all, for example because the server is down.
+      this.record({
+        timestamp: new Date(started).toISOString(),
+        correlationId,
+        method,
+        path: relativePath,
+        status: 'NETWORK_ERROR',
+        durationMs: Date.now() - started,
+        requestBody: shorten(options.data),
+        error: error instanceof Error ? error.message : undefined,
+      });
       throw error;
     }
 
-    const body = (await readBody(raw, method)) as T;
-    const response = new ApiResponse<T>(
-      method,
-      relativePath,
-      raw.status(),
-      raw.headers(),
-      body,
-      Date.now() - started,
+    // 2. Read the answer.
+    const status = rawResponse.status();
+    const body = (await readBody(rawResponse, method)) as T;
+    const durationMs = Date.now() - started;
+
+    // 3. Record it and return it.
+    this.record({
+      timestamp: new Date(started).toISOString(),
       correlationId,
-    );
-    this.record({ correlationId, method, path: relativePath, status: response.status, started, options, body });
-    return response;
+      method,
+      path: relativePath,
+      status,
+      durationMs,
+      requestBody: shorten(options.data),
+      responseBody: shorten(body),
+    });
+    return new ApiResponse<T>(method, relativePath, status, rawResponse.headers(), body, durationMs, correlationId);
   }
 
-  // A reused keep-alive socket can be closed by the server just as a request goes out
-  // (Node's default 5 s idle timeout). Retry once, and only when repeating is harmless.
-  private async withConnectionResetRetry(method: HttpMethod, path: string, call: () => Promise<APIResponse>) {
+  // Every request gets its own ID, so it can be found in the application's log.
+  private nextCorrelationId(): string {
+    ApiClient.sequence += 1;
+    return `${this.settings.correlationPrefix}.${ApiClient.sequence}`;
+  }
+
+  private fetch(method: HttpMethod, path: string, correlationId: string, options: RequestOptions): Promise<APIResponse> {
+    return this.request.fetch(path, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        [this.settings.correlationHeader]: correlationId,
+        ...this.auth.headers(),
+        ...options.headers,
+      },
+      params: options.params,
+      data: options.data,
+      timeout: options.timeoutMs ?? this.settings.timeoutMs,
+    });
+  }
+
+  // The server can close an idle connection just as a request goes out (Node does so after 5 seconds).
+  // Try once more, but only when sending the request twice does no harm.
+  private async fetchWithRetry(method: HttpMethod, path: string, correlationId: string, options: RequestOptions) {
     try {
-      return await call();
+      return await this.fetch(method, path, correlationId, options);
     } catch (error) {
-      const reset = error instanceof Error && /ECONNRESET|socket hang up/i.test(error.message);
-      if (!reset || !IDEMPOTENT.has(method)) throw error;
+      const connectionClosed = error instanceof Error && /ECONNRESET|socket hang up/i.test(error.message);
+      const safeToRepeat = IDEMPOTENT.has(method);
+      if (!connectionClosed || !safeToRepeat) throw error;
+
       this.settings.logger.warn(`${method} ${path} connection reset, retrying once`);
-      return call();
+      return this.fetch(method, path, correlationId, options);
     }
   }
 
-  private record(entry: {
-    correlationId: string;
-    method: HttpMethod;
-    path: string;
-    status: number | 'NETWORK_ERROR';
-    started: number;
-    options: RequestOptions;
-    body?: unknown;
-    error?: unknown;
-  }): void {
-    const exchange: ApiExchange = redact({
-      timestamp: new Date(entry.started).toISOString(),
-      correlationId: entry.correlationId,
-      method: entry.method,
-      path: entry.path,
-      status: entry.status,
-      durationMs: Date.now() - entry.started,
-      ...(entry.options.data === undefined ? {} : { requestBody: truncate(entry.options.data) }),
-      ...(entry.body === undefined ? {} : { responseBody: truncate(entry.body) }),
-      ...(entry.error instanceof Error ? { error: entry.error.message } : {}),
+  // Passwords and tokens are removed first (redact).
+  private record(exchange: ApiExchange): void {
+    const safeExchange = redact(exchange);
+    this.settings.logger.debug(`${safeExchange.method} ${safeExchange.path} -> ${safeExchange.status}`, {
+      durationMs: safeExchange.durationMs,
+      correlationId: safeExchange.correlationId,
     });
-    this.settings.logger.debug(`${exchange.method} ${exchange.path} -> ${exchange.status}`, {
-      durationMs: exchange.durationMs,
-      correlationId: exchange.correlationId,
-    });
-    this.settings.onExchange?.(exchange);
+    this.settings.onExchange?.(safeExchange);
   }
 }
 
+// Returns the body as an object when it is JSON, as text when it is not, and undefined when it is empty.
 async function readBody(response: APIResponse, method: HttpMethod): Promise<unknown> {
   if (method === 'HEAD' || response.status() === 204) return undefined;
+
   const text = await response.text();
   if (text === '') return undefined;
-  const isJson = (response.headers()['content-type'] ?? '').includes('json');
-  if (!isJson) return text;
+
+  const contentType = response.headers()['content-type'] ?? '';
+  if (!contentType.includes('json')) return text;
+
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -173,7 +186,8 @@ async function readBody(response: APIResponse, method: HttpMethod): Promise<unkn
   }
 }
 
-function truncate(value: unknown): unknown {
+// Long bodies are cut off so the report stays readable.
+function shorten(value: unknown): unknown {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   if (text === undefined || text.length <= MAX_LOGGED_BODY_CHARS) return value;
   return `${text.slice(0, MAX_LOGGED_BODY_CHARS)}… (${text.length} chars)`;

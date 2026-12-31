@@ -33,16 +33,20 @@ export const test = apiTest.extend<WebFixtures>({
 
   // Requests the page makes carry the test's request ID too, so UI-driven calls show up
   // in the application log under the same test ID as the API calls.
-  extraHTTPHeaders: async ({ extraHTTPHeaders, traceId }, use) =>
-    use({ ...extraHTTPHeaders, [getConfig().api.correlationHeader]: `${traceId}.ui` }),
+  extraHTTPHeaders: async ({ extraHTTPHeaders, traceId }, use) => {
+    const headerName = getConfig().api.correlationHeader;
+    await use({ ...extraHTTPHeaders, [headerName]: `${traceId}.ui` });
+  },
 
   diagnostics: [
     async ({ context, failOnPageErrors }, use, testInfo) => {
       const diagnostics = new BrowserDiagnostics(context);
       await use(diagnostics);
 
+      // If the test failed, add the browser's errors to the report.
       const events = await diagnostics.collect();
-      if (events.length > 0 && testInfo.status !== testInfo.expectedStatus) {
+      const testFailed = testInfo.status !== testInfo.expectedStatus;
+      if (testFailed && events.length > 0) {
         await testInfo.attach('browser-diagnostics.json', {
           body: JSON.stringify(events, null, 2),
           contentType: 'application/json',
@@ -56,6 +60,7 @@ export const test = apiTest.extend<WebFixtures>({
     { auto: true },
   ],
 
+  // One page object per page of the shop, all working in the same browser tab.
   header: async ({ page }, use) => use(new SiteHeader(page)),
   loginPage: async ({ page }, use) => use(new LoginPage(page)),
   productsPage: async ({ page }, use) => use(new ProductsPage(page)),
@@ -83,6 +88,8 @@ export const signedInTest = test.extend({
   storageState: async ({ customerAccount, baseURL }, use) => {
     if (!baseURL) throw new Error('baseURL must be configured for signed-in tests');
     const { token, customer } = customerAccount.session;
+
+    // storageState is Playwright's name for the cookies and localStorage a browser starts with.
     await use({
       cookies: [],
       origins: [

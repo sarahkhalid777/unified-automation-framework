@@ -13,13 +13,15 @@ test.describe('Customer lifecycle across layers', { tag: ['@integration', '@cust
     loginPage,
     header,
   }) => {
+    // Create a customer through the API. cleanup deletes the customer after the test.
     const credentials = aCustomer().build();
     const customer = await shopApi.registerCustomer(credentials);
     const session = await shopApi.logIn(credentials.email, credentials.password);
     cleanup.add('delete customer', () => shopApi.deleteCustomer(session));
 
     await test.step('The API-created customer is in the database', async () => {
-      expect((await db.customers.findById(customer.id))?.email).toBe(customer.email);
+      const row = await db.customers.findById(customer.id);
+      expect(row?.email).toBe(customer.email);
     });
 
     await test.step('They can log in through the UI', async () => {
@@ -30,13 +32,16 @@ test.describe('Customer lifecycle across layers', { tag: ['@integration', '@cust
     });
 
     await test.step('After deletion through the API, the row is gone and UI login fails', async () => {
-      expect(await api.as(session).customers.delete(customer.id)).toHaveStatus(204);
-      expect(await db.customers.findById(customer.id)).toBeUndefined();
+      const deleted = await api.as(session).customers.delete(customer.id);
+      expect(deleted).toHaveStatus(204);
+
+      const row = await db.customers.findById(customer.id);
+      expect(row).toBeUndefined();
 
       await loginPage.open();
-      await loginPage.logIn(credentials);
+      await loginPage.logIn(credentials.email, credentials.password);
       await expect(loginPage.error).toHaveText(MESSAGES.invalidCredentials);
-      await expect(page).toHaveURL((url) => url.pathname === '/login');
+      await expect(page).toHaveURL('/login');
     });
   });
 });

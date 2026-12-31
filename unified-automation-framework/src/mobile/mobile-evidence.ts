@@ -34,11 +34,18 @@ export class MobileEvidence {
 
     // Each piece separately: when the device is in a bad state the view hierarchy is often the
     // part that fails, and the screenshot and logcat are exactly what's needed to see why.
-    await this.keep(folder, 'screenshot.png', 'image/png', async () => Buffer.from(await this.driver.takeScreenshot(), 'base64'));
-    await this.keep(folder, 'logcat.txt', 'text/plain', async () => this.relevant(await this.readLogcat()).join('\n'));
+    await this.keep(folder, 'screenshot.png', 'image/png', async () => {
+      const screenshot = await this.driver.takeScreenshot();
+      return Buffer.from(screenshot, 'base64');
+    });
+    await this.keep(folder, 'logcat.txt', 'text/plain', async () => {
+      const entries = await this.readLogcat();
+      return this.relevantLines(entries).join('\n');
+    });
     await this.keep(folder, 'page-source.xml', 'application/xml', () => this.driver.getPageSource());
   }
 
+  // Saves one piece of evidence. If it can't be captured, saves the reason instead.
   private async keep(folder: string, name: string, contentType: string, capture: () => Promise<Buffer | string>): Promise<void> {
     try {
       const content = await capture();
@@ -59,11 +66,18 @@ export class MobileEvidence {
     }
   }
 
-  // The app's own lines, crashes, and anything at warning level or above.
-  private relevant(entries: LogcatEntry[]): string[] {
-    return entries
-      .filter((e) => e.message.includes(this.appPackage) || e.message.includes('AndroidRuntime') || ['WARN', 'WARNING', 'SEVERE', 'ERROR'].includes(e.level))
-      .slice(-MAX_LOGCAT_LINES)
-      .map((e) => redactText(`${new Date(e.timestamp).toISOString()} ${e.level} ${e.message}`));
+  // The app's own lines, crashes, and anything at warning level or above. Only the newest lines are kept.
+  private relevantLines(entries: LogcatEntry[]): string[] {
+    const relevant = entries.filter((entry) => {
+      const fromOurApp = entry.message.includes(this.appPackage);
+      const isCrash = entry.message.includes('AndroidRuntime');
+      const isProblem = ['WARN', 'WARNING', 'SEVERE', 'ERROR'].includes(entry.level);
+      return fromOurApp || isCrash || isProblem;
+    });
+
+    return relevant.slice(-MAX_LOGCAT_LINES).map((entry) => {
+      const time = new Date(entry.timestamp).toISOString();
+      return redactText(`${time} ${entry.level} ${entry.message}`);
+    });
   }
 }

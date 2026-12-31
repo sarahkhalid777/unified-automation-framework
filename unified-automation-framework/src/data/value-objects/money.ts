@@ -17,7 +17,10 @@ export class Money {
   static parse(text: string): Money {
     const match = /^\$?\s*([\d,]+)(?:\.(\d{2}))?$/.exec(text.trim());
     if (!match?.[1]) throw new RangeError(`Not a money amount: "${text}"`);
-    return Money.ofCents(Number(match[1].replace(/,/g, '')) * 100 + Number(match[2] ?? 0));
+
+    const dollars = Number(match[1].replace(/,/g, '')); // "1,299" -> 1299
+    const cents = Number(match[2] ?? 0); // "50" -> 50, or 0 when there are no cents
+    return Money.ofCents(dollars * 100 + cents);
   }
 
   plus(other: Money): Money {

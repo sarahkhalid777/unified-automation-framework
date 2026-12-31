@@ -16,7 +16,7 @@ The framework itself knows nothing about ShopLite outside `src/app/`. To point i
 - **Evidence:** one Allure report for all layers. Failed tests carry browser console errors, API exchanges, the application's own log lines (matched by trace ID) and device logs. Secrets are redacted everywhere.
 - **CI:** GitHub Actions with a browser matrix, a separate Android emulator job and a combined report.
 
-**Suite:** 81 test IDs: 13 web (run on 3 browsers), 17 API, 11 database, 5 integration, 8 mobile and 27 framework unit tests.
+**Suite:** 83 test IDs: 14 web (run on 3 browsers), 17 API, 11 database, 5 integration, 9 mobile and 27 framework unit tests.
 
 ## Technology
 

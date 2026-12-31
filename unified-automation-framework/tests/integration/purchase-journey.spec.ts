@@ -1,6 +1,6 @@
 import { Schema } from '@framework/app/shoplite/api/schemas';
 import { pickProduct } from '@framework/app/shoplite/catalogue';
-import { anOrder } from '@framework/app/shoplite/data/order.builder';
+import { Order } from '@framework/app/shoplite/data/order.builder';
 import { snapshotFromApi, snapshotFromConfirmationPage, snapshotFromDatabase } from '@framework/app/shoplite/order-snapshot';
 import { aCustomer } from '@framework/data/builders/customer.builder';
 import { aShippingAddress } from '@framework/data/builders/shipping-address.builder';
@@ -16,7 +16,7 @@ test.describe('Purchase journey across API, UI and database', { tag: ['@integrat
     header,
     confirmationPage,
   }, testInfo) => {
-    // Everything generated at run time; values flow from one layer to the next through this record.
+    // A random customer and address. "journey" collects the IDs along the way and is added to the report.
     const credentials = aCustomer().build();
     const address = aShippingAddress().build();
     const quantity = 2;
@@ -25,9 +25,10 @@ test.describe('Purchase journey across API, UI and database', { tag: ['@integrat
     const customer = await test.step('1. Create the customer through the API', async () => {
       const response = await api.customers.register(credentials);
       expect(response).toHaveStatus(201);
-      cleanup.add('delete journey customer', async () =>
-        shopApi.deleteCustomer(await shopApi.logIn(credentials.email, credentials.password)),
-      );
+      cleanup.add('delete journey customer', async () => {
+        const session = await shopApi.logIn(credentials.email, credentials.password);
+        await shopApi.deleteCustomer(session);
+      });
       journey.customerId = response.body.id;
       return response.body;
     });
@@ -60,6 +61,8 @@ test.describe('Purchase journey across API, UI and database', { tag: ['@integrat
       journey.orderNumber = number.value;
       return number;
     });
+
+    // A "snapshot" is the order in one simple form, so the website, API and database can be compared.
     const fromUi = await snapshotFromConfirmationPage(confirmationPage);
 
     const fromApi = await test.step('7. Validate the order through the API', async () => {
@@ -75,17 +78,19 @@ test.describe('Purchase journey across API, UI and database', { tag: ['@integrat
       const row = await db.orders.findByNumber(orderNumber);
       expect(row, `order ${orderNumber.value} in the orders table`).toBeDefined();
       expect(row!.customerId).toBe(customer.id);
-      return snapshotFromDatabase(row!, await db.orders.itemsOf(row!.id));
+      const items = await db.orders.itemsOf(row!.id);
+      return snapshotFromDatabase(row!, items);
     });
 
     await test.step('9. UI, API and database hold the same order, with the expected amounts', () => {
       // What should have been charged, worked out independently of all three layers.
-      const plan = anOrder().withProduct(product, quantity).shippingTo(address).build();
+      const order = new Order(address);
+      order.addProduct(product, quantity);
       const expected = {
         orderNumber: orderNumber.value,
         status: 'PLACED',
-        lines: plan.lines.map((line) => ({ name: line.product.name, quantity: line.quantity, lineTotalCents: line.lineTotal.cents })),
-        totalCents: plan.total.cents,
+        lines: [{ name: product.name, quantity, lineTotalCents: product.priceCents * quantity }],
+        totalCents: order.getTotal(),
         shipTo: `${address.name}, ${address.address}, ${address.city} ${address.postcode.toUpperCase()}, ${address.country}`,
       };
       expect(fromUi, 'UI').toEqual(expected);

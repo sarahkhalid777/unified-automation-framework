@@ -61,13 +61,13 @@ This plan describes what the POC automation suite tests, how, where, and when a 
 
 - **Positive and negative tests** for every resource. Negative tests check the exact status, error code and the fields reported, not just "an error".
 - **Data-driven tests** where the inputs vary but the check doesn't: API-CUSTOMER-004 (6 invalid registrations) and API-PRODUCT-003 (4 invalid IDs).
-- **Independent oracles:** expected totals are calculated by the framework (`OrderPlan`, `Money`) from catalogue prices. They are not copied from the response under test.
+- **Independent oracles:** expected totals are calculated by the framework (`Order`, `Money`) from catalogue prices. They are not copied from the response under test.
 - **Cross-layer snapshots:** the order is read from the confirmation page, the API and the database into one shape, and compared with a single equality check (INT-E2E-001, INT-ORDER-*).
 - **Boundary and state checks:** stock exactly 0, quantity 0 / 100, a checkout that fails half-way, a deleted customer's token.
 
 ### Test data
 
-- **Generated at run time** by builders (`aCustomer()`, `aShippingAddress()`, `anOrder()`, `aProduct()`) with Faker. Emails are unique per test, so tests never share an account.
+- **Generated at run time** by builders (`aCustomer()`, `aShippingAddress()`, `aProduct()`) with Faker. Emails are unique per test, so tests never share an account.
 - **No hard-coded IDs.** Products are picked from the live catalogue (`pickProduct`). Customer IDs and order numbers come from the responses.
 - **Cleanup:** every created customer or test product registers an undo step in the `CleanupRegistry`. The steps run in reverse order after the test, even if it failed. Deleting a customer cascades to their carts and orders.
 - **Baseline:** before each run, the `test-data` setup project removes test data older than 60 minutes (left by crashed runs) and tops catalogue stock up to 50.
@@ -123,6 +123,7 @@ The brief listed 25 test cases. Each is covered by at least one test:
 | Web: logout | WEB-AUTH-004 |
 | Web: product search | WEB-PROD-001, WEB-PROD-002 |
 | Web: product details | WEB-PROD-003 |
+| Web: catalogue with mocked API data | WEB-PROD-004 |
 | Web: add to cart | WEB-CART-001 |
 | Web: update quantity | WEB-CART-002 |
 | Web: remove a product | WEB-CART-003 |
@@ -140,6 +141,7 @@ The brief listed 25 test cases. Each is covered by at least one test:
 | Mobile: login | MOB-AUTH-001 (and failures: MOB-AUTH-002, MOB-AUTH-003) |
 | Mobile: product search | MOB-PROD-001. The app has no search, so the product is found by scrolling the catalogue to it |
 | Mobile: add to cart | MOB-CART-001, MOB-CART-002 |
+| Mobile: login to checkout | MOB-CHK-001 |
 | Integration: API customer creation → UI login | INT-CUSTOMER-001, INT-E2E-001 |
 | Integration: UI checkout → API order validation | INT-ORDER-001, INT-E2E-001 |
 | Integration: database validation after order creation | INT-ORDER-002, DB-ORDER-001, INT-E2E-001 |
@@ -155,13 +157,13 @@ Beyond the brief:
 
 | Layer | Test IDs | Test runs per full run |
 |---|---:|---:|
-| Web | 13 | 39 (× 3 browsers) |
+| Web | 14 | 42 (× 3 browsers) |
 | API | 17 | 25 (data-driven variants) |
 | Database | 11 | 11 |
 | Integration | 5 | 5 |
 | Mobile | 8 | 8 |
 | Framework | 27 | 27 |
-| **Total** | **81** | **115** (+ 2 setup checks per Playwright run) |
+| **Total** | **82** | **118** (+ 2 setup checks per Playwright run) |
 
 The [Execution guide](../framework-guide/execution-guide.md#test-ids-and-tags) explains how to run a test by its ID.
 
@@ -202,7 +204,7 @@ The mobile failure was a race in the test setup, not in the app's behaviour unde
 
 Evidence: `reports/runs/<timestamp>/summary.json`, `reports/allure-report/`, `reports/mobile/`, and the WebdriverIO spec output. Phases 2 to 9 repeated these runs many times. Each phase report recorded the counts and any failure found and fixed.
 
-The CI workflow is configured but **has not yet run on GitHub** (see [CI/CD](../framework-guide/ci-cd.md#verification-before-the-first-run)).
+The CI workflow passed on GitHub on 2026-11-26 with every job: checks, API/database/integration, web on all three browsers, the Android emulator and the combined report ([run 45883956773](https://github.com/sarahkhalid777/unified-automation-framework/actions/runs/45883956773); details in [CI/CD](../framework-guide/ci-cd.md#verification-before-the-first-run)).
 
 ## 10. Defects and findings
 
@@ -232,7 +234,7 @@ Details: [mobile testing](../framework-guide/mobile-testing.md#findings-in-the-d
 
 | Risk / limitation | Impact | Mitigation |
 |---|---|---|
-| CI has not run on GitHub yet | The pipeline is unproven on real runners (database service, emulator boot, Pages) | Every job's commands were run locally in CI mode. First push should be watched. `actionlint` before pushing |
+| GitHub Pages publishing has not been switched on | The report is only available as a downloadable artifact | Set `PUBLISH_ALLURE_REPORT=true` when a hosted report is wanted |
 | Mobile tests target a third-party demo app with known crashes | A new app build could change behaviour or crash in new places | APK version pinned by checksum. Crash recovery in `freshStart()`. Findings documented |
 | Android emulator start-up in CI is slow (about 5–10 min) and occasionally flaky | Longer pipelines, rare infrastructure failures | Separate, non-blocking job with a 45-minute limit. Snapshot caching is a future improvement |
 | iOS not implemented | No coverage of iOS-specific behaviour | Out of scope by agreement. Capability factory and screen objects are the extension points |

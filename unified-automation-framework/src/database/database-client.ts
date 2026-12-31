@@ -4,20 +4,25 @@ import { createLogger, type Logger } from '../logging/logger';
 
 type Queryable = Pick<Pool, 'query'> | PoolClient;
 
-// node-postgres returns BIGINT/BIGSERIAL as strings because they can exceed Number's precision.
-// IDs in a test database never get near that, and numbers compare directly with API responses.
-// Values that really are too large fail loudly instead of being rounded.
-const INT8 = 20;
-const parseInt8 = (value: string): number => {
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed)) throw new RangeError(`BIGINT ${value} is too large for a JavaScript number`);
-  return parsed;
-};
+// The database driver returns BIGINT columns (all our IDs) as text, because they can be too big for a
+// JavaScript number. Test IDs are small, so turn them into numbers that compare directly with the API's.
+// A value that really is too big gives an error instead of a wrong number.
+const BIGINT_TYPE = 20;
+
 type TextParser = (value: string) => unknown;
-const defaultParser = (oid: number): TextParser => types.getTypeParser(oid, 'text') as TextParser;
-const typeParsers = {
-  getTypeParser: ((oid: number) => (oid === INT8 ? parseInt8 : defaultParser(oid))) as typeof types.getTypeParser,
-};
+
+function parseBigInt(value: string): number {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number)) throw new RangeError(`BIGINT ${value} is too large for a JavaScript number`);
+  return number;
+}
+
+function getTypeParser(typeId: number): TextParser {
+  if (typeId === BIGINT_TYPE) return parseBigInt;
+  return types.getTypeParser(typeId, 'text') as TextParser;
+}
+
+const typeParsers = { getTypeParser: getTypeParser as typeof types.getTypeParser };
 
 /**
  * Parameterised SQL over a node-postgres pool. Values always go in `params`
@@ -46,7 +51,8 @@ export class DatabaseClient {
   }
 
   async query<T extends QueryResultRow>(sql: string, params: readonly unknown[] = []): Promise<T[]> {
-    return (await this.run<T>(sql, params)).rows;
+    const result = await this.run<T>(sql, params);
+    return result.rows;
   }
 
   /** Exactly one row, or an error saying how many there were. */
@@ -64,48 +70,59 @@ export class DatabaseClient {
 
   /** For INSERT/UPDATE/DELETE: returns the number of affected rows. */
   async execute(sql: string, params: readonly unknown[] = []): Promise<number> {
-    return (await this.run(sql, params)).rowCount ?? 0;
+    const result = await this.run(sql, params);
+    return result.rowCount ?? 0;
   }
 
-  /** Runs `work` on one connection inside BEGIN/COMMIT; any error rolls everything back. */
+  /** All or nothing: saves everything "work" did, or nothing at all if it throws an error. */
   async transaction<R>(work: (tx: DatabaseClient) => Promise<R>): Promise<R> {
-    return this.onConnection(async (tx, connection) => {
-      await connection.query('BEGIN');
-      try {
-        const result = await work(tx);
-        await connection.query('COMMIT');
-        return result;
-      } catch (error) {
-        await connection.query('ROLLBACK');
-        throw error;
-      }
-    });
+    const connection = await this.beginTransaction();
+    try {
+      const result = await work(this.clientFor(connection));
+      await connection.query('COMMIT');
+      return result;
+    } catch (error) {
+      await connection.query('ROLLBACK');
+      throw error;
+    } finally {
+      connection.release();
+    }
   }
 
-  /** Runs `work` in a transaction that is always rolled back: for probing constraints without leaving data behind. */
+  /** Always undoes what "work" did. For trying out constraints without leaving data behind. */
   async withRollback<R>(work: (tx: DatabaseClient) => Promise<R>): Promise<R> {
-    return this.onConnection(async (tx, connection) => {
-      await connection.query('BEGIN');
+    const connection = await this.beginTransaction();
+    try {
+      return await work(this.clientFor(connection));
+    } finally {
       try {
-        return await work(tx);
-      } finally {
         await connection.query('ROLLBACK');
+      } finally {
+        connection.release();
       }
-    });
+    }
   }
 
   async close(): Promise<void> {
     await this.pool?.end();
   }
 
-  private async onConnection<R>(use: (tx: DatabaseClient, connection: PoolClient) => Promise<R>): Promise<R> {
+  // A transaction needs one connection of its own, taken from the pool.
+  private async beginTransaction(): Promise<PoolClient> {
     if (!this.pool) throw new Error('Nested transactions are not supported; use the transaction client you were given');
     const connection = await this.pool.connect();
     try {
-      return await use(new DatabaseClient(connection, undefined, this.log), connection);
-    } finally {
+      await connection.query('BEGIN');
+      return connection;
+    } catch (error) {
       connection.release();
+      throw error;
     }
+  }
+
+  // The same functions (query, one, execute...), but on this one connection.
+  private clientFor(connection: PoolClient): DatabaseClient {
+    return new DatabaseClient(connection, undefined, this.log);
   }
 
   private async run<T extends QueryResultRow>(sql: string, params: readonly unknown[]) {
@@ -122,6 +139,8 @@ export class DatabaseClient {
   }
 }
 
+// The first line of the SQL, short enough for a log message.
 function firstLine(sql: string): string {
-  return sql.trim().split('\n')[0]!.replace(/\s+/g, ' ').slice(0, 120);
+  const line = sql.trim().split('\n')[0]!;
+  return line.replace(/\s+/g, ' ').slice(0, 120);
 }

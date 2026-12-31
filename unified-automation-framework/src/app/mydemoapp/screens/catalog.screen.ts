@@ -45,7 +45,10 @@ export class CatalogScreen {
    */
   async findProduct(name: string): Promise<CatalogItem> {
     await this.ui.scrollTo(name);
-    const price = await this.ui.textOf(this.siblingOf(name, 'priceTV'));
+    const priceLabel = this.siblingOf(name, 'priceTV');
+    // The price is below the name. If scrolling stopped with only the name on screen, scroll a little more.
+    if (!(await this.ui.isDisplayed(priceLabel))) await this.ui.scrollDown(0.3);
+    const price = await this.ui.textOf(priceLabel);
     return { name, price: Money.parse(price) };
   }
 

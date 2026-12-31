@@ -66,7 +66,8 @@ Mobile results are written to `reports/allure-results-mobile/`. `npm run report:
 
 | Attachment | Added by | Contents |
 |---|---|---|
-| Screenshot, video, trace | Playwright (`playwright.config.ts`) | Kept only for failed tests |
+| Screenshot | Playwright (`playwright.config.ts`) | At the end of every web test |
+| Video, trace | Playwright (`playwright.config.ts`) | Kept only for failed tests |
 | `api-exchanges.json` | `apiClientFactory` fixture | Every API request and response the test made, with its request ID, status and timing. Passwords, tokens and auth headers are redacted, and bodies are cut at 4,000 characters |
 | `browser-diagnostics.json` | `diagnostics` fixture (web tests) | Console errors, uncaught page errors, failed requests and 4xx/5xx responses seen by the browser. Query strings are stripped |
 | `app-log.jsonl` | `traceId` fixture | ShopLite's own log lines for this test's requests (see below) |

@@ -8,7 +8,7 @@ Page Object is used for the web UI, as you would expect, and isn't covered here.
 
 ## Builder
 
-**Where:** `src/data/builders/` (`CustomerBuilder`, `ShippingAddressBuilder`, `ProductBuilder`), `src/app/shoplite/data/order.builder.ts` (`OrderBuilder`)
+**Where:** `src/data/builders/` (`CustomerBuilder`, `ShippingAddressBuilder`, `ProductBuilder`)
 
 **Problem:** Tests need valid data that is unique on every run, but each test cares about one or two fields: an upper-case email, a postcode in lower case, a product with exactly 2 units of stock. Building whole objects inline made it hard to see which field a test was actually about. Hard-coded values collided when tests ran in parallel or against a database that already held data from earlier runs.
 
@@ -20,12 +20,12 @@ const address = aShippingAddress().withName('').withPostcode('!!').build();   //
 const product = aProduct().withStock(2).build();
 ```
 
-`OrderBuilder` goes one step further and returns an `OrderPlan`. That is the basket *plus* the amounts ShopLite should charge for it: subtotal, 8% tax and total. Before it existed, that calculation was repeated in four test files.
+Orders use plain classes instead of a builder (`src/app/shoplite/data/order.builder.ts`). `Basket` holds the products and adds up the subtotal. `Order` extends `Basket` with an address, 8% tax and the total, so the calculation is written once and not in every test.
 
 ```ts
-const plan = anOrder().withProducts(await pickProducts(shopApi, 2)).build();
-await shopApi.fillCart(session, plan);
-expect(order.totalCents).toBe(plan.total.cents);
+const order = new Order(address);
+order.addProduct(product, 2);
+expect(response.body.totalCents).toBe(order.getTotal());
 ```
 
 ---

@@ -2,14 +2,6 @@ import type { Locator } from '@playwright/test';
 import type { ShippingAddress } from '../../../data/builders/shipping-address.builder';
 import { BasePage } from './base.page';
 
-const FIELD_TEST_IDS: Record<keyof ShippingAddress, string> = {
-  name: 'shipping-name',
-  address: 'shipping-address',
-  city: 'shipping-city',
-  postcode: 'shipping-postcode',
-  country: 'shipping-country',
-};
-
 export class CheckoutPage extends BasePage {
   protected readonly path = '/checkout';
 
@@ -26,19 +18,17 @@ export class CheckoutPage extends BasePage {
     await this.total.filter({ hasText: /\$\d/ }).waitFor();
   }
 
-  field(name: keyof ShippingAddress): Locator {
-    return this.page.getByTestId(FIELD_TEST_IDS[name]);
-  }
-
   // The app renders one validation message per API field, keyed as "shipping.<field>".
   fieldError(name: keyof ShippingAddress): Locator {
     return this.page.locator(`[data-error-for="shipping.${name}"]`);
   }
 
   async fillShipping(address: ShippingAddress): Promise<void> {
-    for (const name of Object.keys(FIELD_TEST_IDS) as Array<keyof ShippingAddress>) {
-      await this.field(name).fill(address[name]);
-    }
+    await this.page.getByTestId('shipping-name').fill(address.name);
+    await this.page.getByTestId('shipping-address').fill(address.address);
+    await this.page.getByTestId('shipping-city').fill(address.city);
+    await this.page.getByTestId('shipping-postcode').fill(address.postcode);
+    await this.page.getByTestId('shipping-country').fill(address.country);
   }
 
   async placeOrder(): Promise<void> {

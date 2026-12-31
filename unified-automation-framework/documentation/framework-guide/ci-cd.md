@@ -12,7 +12,7 @@ One workflow, `.github/workflows/tests.yml` at the repository root, runs every l
 | Trigger | What runs | Notes |
 |---|---|---|
 | Pull request to `main` | Everything | A newer push to the same pull request cancels the older run |
-| Push to `main` | Everything | Also updates the Allure history, and publishes the report if enabled |
+| Push to any branch | Quick checks and the web tests (Chromium, Firefox, WebKit) | On `main` it also updates the Allure history, and publishes the report if enabled |
 | Schedule, weekdays 02:30 UTC | Everything | Catches breakage from new browser versions, runner images or the demo app without a code change |
 | Manual (*Actions → Tests → Run workflow*) | Choose the browsers (`all` or one) and whether to run Android | For re-running one browser or skipping the slow mobile job |
 
@@ -28,16 +28,16 @@ checks ──┬── api-and-database ──┐
          └── android ───────────┘
 ```
 
-| Job | Runs on | What it does | Typical time |
+| Job | Runs on | What it does | Time on GitHub |
 |---|---|---|---|
-| `checks` | `ubuntu-latest` | Checks the secrets exist, then type check, lint, test ID check and the 27 framework unit tests. Nothing else starts if this fails | 2 min |
-| `api-and-database` | `ubuntu-latest` + PostgreSQL 19 service | Starts ShopLite, runs the `api`, `database` and `integration` projects | 4 min |
-| `web` | `ubuntu-latest` + PostgreSQL 19 service, one job per browser | Starts ShopLite, installs that browser only, runs its project. `fail-fast` is off, so one failing browser doesn't stop the others | 3–4 min each |
-| `android` | `ubuntu-latest` with KVM | Downloads the demo app and checks its SHA-256, installs the UiAutomator2 driver, boots an Android 14 emulator (Pixel 6) and runs `npm run test:mobile` | 12–20 min |
-| `report` | `ubuntu-latest` | Runs even when tests failed. Merges the Allure results of every job and generates one report | 1 min |
-| `publish-report` | `ubuntu-latest` | Deploys the report to GitHub Pages. Off unless enabled (see below) | 1 min |
+| `checks` | `ubuntu-latest` | Checks the secrets exist, then type check, lint, test ID check and the 27 framework unit tests. Nothing else starts if this fails | 0.3 min |
+| `api-and-database` | `ubuntu-latest` + PostgreSQL 19 service | Starts ShopLite, runs the `api`, `database` and `integration` projects | 1.0 min |
+| `web` | `ubuntu-latest` + PostgreSQL 19 service, one job per browser | Starts ShopLite, installs that browser only, runs its project. `fail-fast` is off, so one failing browser doesn't stop the others | 1.0–1.3 min each |
+| `android` | `ubuntu-latest` with KVM | Downloads the demo app and checks its SHA-256, installs the UiAutomator2 driver, boots an Android 14 emulator (Pixel 6) and runs `npm run test:mobile` | 4.2 min |
+| `report` | `ubuntu-latest` | Runs even when tests failed. Merges the Allure results of every job and generates one report | 0.3 min |
+| `publish-report` | `ubuntu-latest` | Deploys the report to GitHub Pages. Off unless enabled (see below) | not run yet |
 
-The times are estimates. The workflow hasn't run on GitHub yet, so there are no measured times (see [Verification](#verification-before-the-first-run)).
+The times are from the first full run on GitHub, [run 45883956773](https://github.com/sarahkhalid777/unified-automation-framework/actions/runs/45883956773) on 2026-11-26. The whole run took about 5 minutes, because the jobs after `checks` run at the same time.
 
 Each test job gets its **own** PostgreSQL container and its own ShopLite, so jobs can't affect each other's data. The test jobs run with `TEST_ENV=ci`: headless, workers set to 50% of the CPUs, 2 retries, and `test.only` fails the run. The `github` reporter turns failures into annotations on the pull request's changed files.
 
@@ -117,7 +117,17 @@ To follow one failed test into the application log, take the trace ID from the j
 
 ## Verification before the first run
 
-The workflow has **not been run on GitHub yet**: the code isn't in a GitHub repository. This was checked locally:
+These checks were made locally before the code was pushed. The first runs on GitHub then covered what they couldn't:
+
+| Run | Result |
+|---|---|
+| First two pushes | Stopped at the secrets check, as designed, because the secrets weren't set yet. They showed that the job summary step ran before checkout and that the report job ran with nothing to report; both were fixed |
+| Manual run, Chromium only, Android off | All selected jobs passed |
+| [Run 45883956773](https://github.com/sarahkhalid777/unified-automation-framework/actions/runs/45883956773), on push, 2026-11-26 | **Every job passed**: checks, API/database/integration, web on Chromium, Firefox and WebKit, Android emulator, and the combined Allure report. Artifacts: the report, the Allure results of each job and the evidence of each job |
+
+So the PostgreSQL service container, the ShopLite start script on Linux, the Android job on a GitHub runner and the cache all work. Pages publishing is still untested, because it is off by default.
+
+The local checks:
 
 | Check | Result |
 |---|---|
@@ -128,7 +138,7 @@ The workflow has **not been run on GitHub yet**: the code isn't in a GitHub repo
 | Merging the results of all those runs into one Allure report | One report, grouped by layer |
 | `npm ci` against both lockfiles | Lockfiles consistent |
 
-Not verified until the first GitHub run:
+Not verifiable locally, and since confirmed by the GitHub runs above:
 - the PostgreSQL service container
 - the ShopLite start script on Linux
 - the Android job on a GitHub runner

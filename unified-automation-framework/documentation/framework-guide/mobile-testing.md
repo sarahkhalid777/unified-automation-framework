@@ -103,6 +103,7 @@ Logs: the Appium server log is `reports/mobile/wdio-appium.log`, and WebdriverIO
 | MOB-PROD-002 | 6. Product details | Details screen shows the same name and price as the catalogue; quantity starts at 1 |
 | MOB-CART-001 | 7. Add to cart | Adding quantity 2 makes the cart badge show 2 |
 | MOB-CART-002 | 8. Cart contents | Two products: each cart line has the right unit price and quantity. Item count and total match, with the total calculated from prices read in the app (`Money`) |
+| MOB-CHK-001 | Checkout | Log in, add one product, enter address and card, place the order; the app shows "Checkout Complete" |
 
 **Results on this machine:** all 8 tests passed on the Android 14 emulator (`poc-api34`) in two consecutive runs in Phase 8. In the final verification (Phase 10), the first run had 5 passed and 3 that did not run because of the relaunch problem described under troubleshooting. After the fix, two consecutive runs passed 8 of 8. A deliberately failing test confirmed that its screenshot, view hierarchy and logcat reach both `reports/mobile/` and Allure. That control test was then deleted.
 
