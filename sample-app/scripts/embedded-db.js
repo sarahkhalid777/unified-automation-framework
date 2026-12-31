@@ -6,7 +6,7 @@ import { config } from '../src/config.js';
 /**
  * Runs a real PostgreSQL server distributed through npm (embedded-postgres).
  * Used for local development on machines without Docker or a PostgreSQL install.
- * CI uses a PostgreSQL service container instead.
+ * CI uses a PostgreSQL container instead.
  */
 export async function startEmbeddedPostgres() {
   const { default: EmbeddedPostgres } = await import('embedded-postgres');

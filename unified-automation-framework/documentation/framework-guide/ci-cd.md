@@ -3,7 +3,7 @@
 One workflow, `.github/workflows/tests.yml` at the repository root, runs every layer. Two composite actions next to it hold the steps that several jobs share:
 
 - `.github/actions/setup-framework`: Node.js 24 with the npm cache, then `npm ci`.
-- `.github/actions/start-shoplite`: installs ShopLite, applies its schema and seed data to the job's database, starts it on port 3000 and waits for `/api/health`.
+- `.github/actions/start-shoplite`: creates `.env` from `.env.example`, starts a PostgreSQL 19 container, installs ShopLite, applies its schema and seed data to the job's database, starts it on port 3000 and waits for `/api/health`.
 
 ---
 
@@ -31,8 +31,8 @@ checks ──┬── api-and-database ──┐
 | Job | Runs on | What it does | Time on GitHub |
 |---|---|---|---|
 | `checks` | `ubuntu-latest` | Checks the secrets exist, then type check, lint, test ID check and the 27 framework unit tests. Nothing else starts if this fails | 0.3 min |
-| `api-and-database` | `ubuntu-latest` + PostgreSQL 19 service | Starts ShopLite, runs the `api`, `database` and `integration` projects | 1.0 min |
-| `web` | `ubuntu-latest` + PostgreSQL 19 service, one job per browser | Starts ShopLite, installs that browser only, runs its project. `fail-fast` is off, so one failing browser doesn't stop the others | 1.0–1.3 min each |
+| `api-and-database` | `ubuntu-latest` + PostgreSQL 19 container | Starts ShopLite, runs the `api`, `database` and `integration` projects | 1.0 min |
+| `web` | `ubuntu-latest` + PostgreSQL 19 container, one job per browser | Starts ShopLite, installs that browser only, runs its project. `fail-fast` is off, so one failing browser doesn't stop the others | 1.0–1.3 min each |
 | `android` | `ubuntu-latest` with KVM | Downloads the demo app and checks its SHA-256, installs the UiAutomator2 driver, boots an Android 14 emulator (Pixel 6) and runs `npm run test:mobile` | 4.2 min |
 | `report` | `ubuntu-latest` | Runs even when tests failed. Merges the Allure results of every job and generates one report | 0.3 min |
 | `publish-report` | `ubuntu-latest` | Deploys the report to GitHub Pages. Off unless enabled (see below) | not run yet |
@@ -54,7 +54,7 @@ Set these in *Settings → Secrets and variables → Actions*.
 | `CI_JWT_SECRET` | Secret | ShopLite's token signing key. Any long random string |
 | `PUBLISH_ALLURE_REPORT` | Variable (optional) | `true` publishes the report to GitHub Pages after runs on `main` |
 
-- **Where they're used:** the secrets reach only the two jobs that start ShopLite, as environment variables. They are never written to a file. GitHub masks them in logs.
+- **Where they're used:** each secret is read once, in the `env` block at the top of `tests.yml`. All jobs get them from there as environment variables, which override the placeholders in `.env`. They are never written to a file. GitHub masks them in logs.
 - **What they protect:** the database lives only as long as the job, so these values protect nothing outside it. They are still secrets, because the workflow is written so that pointing it at a real shared database only means changing their values.
 - **If a secret is missing**, the first step of `checks` fails with a message that names it.
 - **Pull requests from forks** don't receive secrets, so they stop at that step. That is GitHub's rule for forks, and the workflow does not try to work around it.

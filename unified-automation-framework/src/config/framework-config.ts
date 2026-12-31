@@ -91,10 +91,11 @@ export function buildDatabaseConfig(source: EnvSource = process.env): DatabaseCo
 
 let dotenvLoaded = false;
 
+// One .env file for the whole project, in the folder above the framework.
 // dotenv never overwrites variables that are already set, so CI/shell values win over .env.
 export function ensureDotenvLoaded(): void {
   if (dotenvLoaded) return;
-  loadDotenv({ path: path.join(FRAMEWORK_ROOT, '.env'), quiet: true });
+  loadDotenv({ path: path.resolve(FRAMEWORK_ROOT, '..', '.env'), quiet: true });
   dotenvLoaded = true;
 }
 

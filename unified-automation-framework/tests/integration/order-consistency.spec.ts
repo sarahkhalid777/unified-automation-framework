@@ -4,7 +4,7 @@ import type { Product } from '@framework/app/shoplite/model';
 import { snapshotFromApi, snapshotFromConfirmationPage, snapshotFromDatabase } from '@framework/app/shoplite/order-snapshot';
 import type { ShopperFlow } from '@framework/app/shoplite/flows/shopper.flow';
 import type { OrderNumber } from '@framework/app/shoplite/value-objects/order-number';
-import type { ProductDetailPage } from '@framework/app/shoplite/pages/product-detail.page';
+import type { ProductDetailPage } from '@framework/web/pages/product-detail.page';
 import { aShippingAddress } from '@framework/data/builders/shipping-address.builder';
 import { expect, signedInTest as test } from '@framework/fixtures/web.fixtures';
 

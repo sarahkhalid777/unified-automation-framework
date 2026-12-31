@@ -1,12 +1,39 @@
 name: Start ShopLite
 description: >
-  Installs the sample application, applies its schema and seed data to the job's PostgreSQL
-  service and starts it in the background on port 3000. Reads DB_* and JWT_SECRET from the
-  job environment. Expects Node.js to be set up already.
+  Creates the .env file, starts PostgreSQL, then installs ShopLite and starts it in the background.
+  DB_USER, DB_PASSWORD and JWT_SECRET come from the env block at the top of the workflow.
+  Expects Node.js to be set up already.
 
 runs:
   using: composite
   steps:
+    # The passwords in .env.example are placeholders. The real ones are environment variables,
+    # and those always win over the file.
+    - name: Create the .env file
+      shell: bash
+      run: cp .env.example .env
+
+    - name: Start PostgreSQL
+      shell: bash
+      run: |
+        # Reads one setting from the .env file.
+        setting() { grep "^$1=" .env | cut -d= -f2-; }
+
+        export POSTGRES_DB="$(setting DB_NAME)" POSTGRES_USER="$DB_USER" POSTGRES_PASSWORD="$DB_PASSWORD"
+        docker run --detach --name postgres --publish "$(setting DB_PORT):5432" \
+          --env POSTGRES_DB --env POSTGRES_USER --env POSTGRES_PASSWORD postgres:19-alpine
+
+        for attempt in $(seq 1 30); do
+          if docker exec postgres pg_isready --host localhost --quiet; then
+            echo "PostgreSQL is up"
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "::error::PostgreSQL did not start within 60 seconds"
+        docker logs postgres
+        exit 1
+
     # embedded-postgres is optional and only used on developer machines; CI has a real server.
     - name: Install ShopLite
       shell: bash
@@ -19,10 +46,11 @@ runs:
       env:
         DB_EMBEDDED: 'false'
       run: |
+        health_url="$(grep '^HEALTHCHECK_URL=' ../.env | cut -d= -f2-)"
         mkdir -p logs
         nohup npm run start:local > logs/server.out 2>&1 &
         for attempt in $(seq 1 30); do
-          if curl -fsS http://localhost:3000/api/health > /dev/null 2>&1; then
+          if curl -fsS "$health_url" > /dev/null 2>&1; then
             echo "ShopLite is up"
             exit 0
           fi

@@ -10,7 +10,7 @@ The repository holds two separate projects:
 | [`unified-automation-framework/`](unified-automation-framework) | The test framework: Playwright and TypeScript for web and API, `pg` for database checks, WebdriverIO and Appium for Android |
 | [`.github/`](.github) | The GitHub Actions pipeline that runs every layer and publishes one Allure report |
 
-ShopLite exists because public demo shops don't expose their database, and the POC needs to check what the UI and API actually stored. The framework doesn't import any ShopLite code. It reaches the running application through its web address, its API, its database and its log file, all set in `.env`, so it can be pointed at another application by replacing `unified-automation-framework/src/app/`.
+ShopLite exists because public demo shops don't expose their database, and the POC needs to check what the UI and API actually stored. The framework doesn't import any ShopLite code. It reaches the running application through its web address, its API, its database and its log file, all set in `.env`, so it can be pointed at another application by replacing `src/web/` and `src/app/` in `unified-automation-framework`.
 
 The mobile tests use Sauce Labs' open-source **My Demo App** for Android, because ShopLite has no native app.
 
@@ -32,17 +32,18 @@ The main end-to-end scenario, `INT-E2E-001`, creates a customer through the API,
 Requirements: Node.js 24. PostgreSQL does not need to be installed; ShopLite can run a real PostgreSQL server from npm packages.
 
 ```bash
-# 1. Start the application (leave this terminal running)
+# 1. Create the settings file, once for the whole project
+cp .env.example .env        # set DB_USER, DB_PASSWORD and JWT_SECRET
+
+# 2. Start the application (leave this terminal running)
 cd sample-app
 npm install
-cp .env.example .env        # set DB_USER, DB_PASSWORD and JWT_SECRET
 npm run start:local         # PostgreSQL + API + website on http://localhost:3000
 
-# 2. Run the tests (second terminal)
+# 3. Run the tests (second terminal)
 cd unified-automation-framework
 npm install
 npx playwright install chromium firefox webkit
-cp .env.example .env        # use the same DB_USER and DB_PASSWORD as above
 npm run verify              # type check, lint, test ID check
 npm test                    # web, API, database and integration tests
 npm run report:allure && npm run report:allure:open
@@ -87,4 +88,4 @@ The framework's [README](unified-automation-framework/README.md) has the full co
 
 ## Security
 
-No credentials are committed. Both projects read their settings from environment variables, with a `.env.example` template listing every variable and real `.env` files git-ignored. In CI the values come from GitHub Secrets. The framework redacts passwords, tokens and authorization headers from every log, attachment and report.
+No credentials are committed. Both projects read their settings from one git-ignored `.env` file in this folder. `.env.example` lists every setting without real passwords. In CI the passwords come from GitHub Secrets. The framework redacts passwords, tokens and authorization headers from every log, attachment and report.

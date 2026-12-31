@@ -2,7 +2,7 @@ import type { Locator } from '@playwright/test';
 import { Money } from '../../data/value-objects/money';
 import type { OrderItemRow, OrderRow } from './database/shoplite-database';
 import type { Order } from './model';
-import type { ConfirmationPage } from './pages/confirmation.page';
+import type { ConfirmationPage } from '../../web/pages/confirmation.page';
 
 // The same order as seen by the UI, the API and the database, reduced to one shape
 // so the three can be compared with a single equality check.

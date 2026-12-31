@@ -4,7 +4,7 @@ One test automation framework for a product's **web UI, REST API, PostgreSQL dat
 
 The proof of concept targets **ShopLite**, a small e-commerce application in `../sample-app` (registration, catalogue and search, cart, checkout, orders). It was built for this POC so the tests can check the database as well as the UI and API. The mobile layer tests **Sauce Labs My Demo App** for Android, because ShopLite has no native app.
 
-The framework itself knows nothing about ShopLite outside `src/app/`. To point it at another application, replace that folder. The core stays as it is.
+The framework itself knows nothing about ShopLite outside `src/web/` and `src/app/`. To point it at another application, replace those two folders. The core stays as it is.
 
 ## What it does
 
@@ -41,19 +41,20 @@ The framework itself knows nothing about ShopLite outside `src/app/`. To point i
 ## Installation
 
 ```bash
-# 1. Application under test (keep this terminal open)
+# 1. Settings, once for the whole project (in the folder above this one)
+cp .env.example .env               # set DB_USER, DB_PASSWORD, JWT_SECRET
+
+# 2. Application under test (keep this terminal open)
 cd sample-app
 npm install
-cp .env.example .env               # set DB_USER, DB_PASSWORD, JWT_SECRET
 npm run start:local                # PostgreSQL + API + web UI on http://localhost:3000
 
-# 2. Framework
+# 3. Framework
 cd unified-automation-framework
 npm install
 npx playwright install chromium firefox webkit
-cp .env.example .env               # set DB_USER / DB_PASSWORD to the same values
 
-# 3. Check
+# 4. Check
 npm run verify                     # type check, lint, test IDs
 npm run test:smoke                 # smoke tests on every layer
 ```
@@ -85,12 +86,13 @@ src/
   api/         generic API client, client factory, schema validator
   database/    generic PostgreSQL client and shared pool
   browser/     browser diagnostics (console, page errors, failed requests)
+  web/pages/   ShopLite page objects, one class per page
   mobile/      Appium capabilities factory, locators, actions, failure evidence
   data/        builders (customer, address, product) and value objects (Money, Email, Brand)
   reporting/   test metadata from IDs, run summary reporter
   fixtures/    Playwright fixtures that wire the above into tests
   app/
-    shoplite/  page objects, endpoints, JSON schemas, SQL repositories, flows, order builder
+    shoplite/  endpoints, JSON schemas, SQL repositories, flows, order builder
     mydemoapp/ mobile screen objects and demo users
 tests/
   web/ api/ database/ integration/ mobile/   the test suites
@@ -120,6 +122,6 @@ The [architecture overview](documentation/architecture/architecture-overview.md)
 
 ## Security
 
-- **Configuration:** comes only from environment variables (`.env` locally, GitHub Secrets in CI). `.env` is git-ignored, and `.env.example` documents every variable without real values. Database credentials have no defaults.
+- **Configuration:** comes only from environment variables (one `.env` file in the project folder above this one, plus GitHub Secrets in CI). `.env` is git-ignored, and `.env.example` documents every variable without real values. Database credentials have no defaults.
 - **Redaction:** logs, attachments and reports pass through one redaction module, which removes passwords, tokens, authorization headers, JWTs and connection-string credentials.
 - **Demo app users:** the only credentials in the code are the mobile demo app's public demo users, which the app prints on its own login screen.

@@ -28,7 +28,8 @@ ShopLite lives in a **sibling folder** and the framework has no code dependency 
 │ src/fixtures/       Playwright fixtures: dependency injection of the      │  wiring
 │                     services below into each test, with automatic cleanup │
 ├───────────────────────────────────────────────────────────────────────────┤
-│ src/app/<name>/     application-specific: pages, API clients, SQL repos,  │  knows ShopLite
+│ src/web/pages/      ShopLite page objects                                 │  knows ShopLite
+│ src/app/<name>/     application-specific: API clients, SQL repos,         │  knows ShopLite
 │                     business flows (e.g. "checkout")                      │
 ├───────────────────────────────────────────────────────────────────────────┤
 │ src/data/           builders, value objects, test-data factories          │  domain data
@@ -38,7 +39,7 @@ ShopLite lives in a **sibling folder** and the framework has no code dependency 
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
-Dependencies point **downwards only**. Generic layers never import from `src/app`, so they can be reused for another application without changes.
+Dependencies point **downwards only**. Generic layers never import from `src/app` or `src/web`, so they can be reused for another application without changes.
 
 ## 3. Folder structure and module responsibilities
 
@@ -51,7 +52,8 @@ Dependencies point **downwards only**. Generic layers never import from `src/app
 | `src/database/` | `DatabaseClient`: parameterised `query` / `one` / `maybeOne` / `execute`, `transaction` (commit or full rollback), `withRollback` (always rolls back, for probing constraints), BIGINT parsed to number. `shared-database.ts`: one pool per worker | **Implemented (P4)** |
 | `src/browser/` | `BrowserDiagnostics`: records console errors, uncaught page errors, failed requests and HTTP 4xx/5xx responses (redacted). Attached to failed tests; an uncaught page error fails the test | **Implemented (P2)** |
 | `src/data/` | Generic builders (`CustomerBuilder`, `ShippingAddressBuilder`, `ProductBuilder`) and value objects (`Money`, `Email`, `Brand`) | **Implemented (P2–P6)** |
-| `src/app/shoplite/` | Page objects; `api/ShopLiteEndpoints` (one class per resource, raw responses); `api/schemas/*.json` (response contracts); `ShopLiteApi` (arranging state); `database/shoplite-database.ts` (customer, product, cart and order repositories - all SQL lives here); `flows/ShopperFlow` (log in, search, add to cart, check out as business steps); `data/order.builder.ts` (`Basket`, `Order`); `value-objects/OrderNumber`; `ids.ts` (branded IDs); `order-snapshot.ts` (one order shape built from the UI, the API or the database, so the three compare with one equality check); catalogue helpers; business rules | **Implemented (P2–P5)** |
+| `src/web/pages/` | ShopLite page objects: one class per page, all extending `BasePage`, plus the shared `SiteHeader` | **Implemented (P2)** |
+| `src/app/shoplite/` | `api/ShopLiteEndpoints` (one class per resource, raw responses); `api/schemas/*.json` (response contracts); `ShopLiteApi` (arranging state); `database/shoplite-database.ts` (customer, product, cart and order repositories - all SQL lives here); `flows/ShopperFlow` (log in, search, add to cart, check out as business steps); `data/order.builder.ts` (`Basket`, `Order`); `value-objects/OrderNumber`; `ids.ts` (branded IDs); `order-snapshot.ts` (one order shape built from the UI, the API or the database, so the three compare with one equality check); catalogue helpers; business rules | **Implemented (P2–P5)** |
 | `src/fixtures/` | `base.fixtures.ts`: the test's trace ID (request ID prefix, application-log capture) and report labels. `api.fixtures.ts` extends it: API endpoints, cleanup registry, a throw-away customer per test, `toHaveStatus` / `toMatchSchema` matchers, API request log attached on failure. `web.fixtures.ts` extends that with page objects, `signedInTest`, browser diagnostics and the trace ID on browser requests | **Implemented (P1–P7)** |
 | `src/reporting/` | Test ID, layer, area and severity derived from the title and tags; `RunSummaryReporter` (per-run `summary.json`, failure evidence kept across runs). `src/logging/app-log.ts` reads ShopLite's log for one test. See [reporting and logs](../framework-guide/reporting-and-logs.md) | **Implemented (P7)** |
 | `src/mobile/` | Mobile config, Appium capabilities factory, locator strategies, actions and waits, failure evidence (screenshot, view hierarchy, logcat). `src/app/mydemoapp/` holds the demo app's screen objects. See [mobile testing](../framework-guide/mobile-testing.md) | **Implemented (P8)**, Android only |
@@ -70,7 +72,7 @@ Dependencies point **downwards only**. Generic layers never import from `src/app
 
 Changes from the suggested layout in the brief, and why:
 
-- **`src/app/<application>/`** collects everything that is specific to ShopLite. In the suggested layout these would be spread across the generic folders, which would make the framework hard to reuse.
+- **`src/app/<application>/`** collects everything that is specific to ShopLite, except its page objects, which are in `src/web/pages/`. In the suggested layout these would be spread across the generic folders, which would make the framework hard to reuse.
 - **`builders/`, `value-objects/` and `factories/` are grouped under `src/data/`**, because they all serve one purpose: creating valid test data.
 - **`strategies/` is not a separate folder.** Each strategy sits next to the code it varies. The environment strategy is in `src/config/`.
 - **`tests/framework/`** was added so the framework's own logic (config validation, redaction) has unit tests.
@@ -79,7 +81,7 @@ Changes from the suggested layout in the brief, and why:
 
 ## 4. Configuration
 
-All settings come from environment variables, which are documented in `.env.example`. Locally they are loaded from a git-ignored `.env`; in CI they come from GitHub Secrets and variables. Real environment variables always override the file.
+All settings come from environment variables, which are documented in `.env.example`. One git-ignored `.env` in the project folder holds them for both ShopLite and the framework. CI creates that file from `.env.example` and takes the passwords from GitHub Secrets. Real environment variables always override the file.
 
 - `buildFrameworkConfig(source)` builds an immutable, validated config from any key/value source. Tests pass a plain object instead of mutating `process.env`. Invalid values fail at startup with a message that names the variable.
 - `getConfig()` caches the config, so it is built once per worker process.

@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import dotenv from 'dotenv';
 
-dotenv.config({ quiet: true });
+// One .env file for the whole project, in the folder above the framework.
+dotenv.config({ path: path.resolve(import.meta.dirname, '..', '..', '.env'), quiet: true });
 
 const { ANDROID_HOME, ANDROID_AVD } = process.env;
 if (!ANDROID_HOME || !ANDROID_AVD) {

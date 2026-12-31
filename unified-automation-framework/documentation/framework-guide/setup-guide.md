@@ -26,13 +26,13 @@ You don't need to install a PostgreSQL server. ShopLite starts a real PostgreSQL
 
 ## 2. Start the application under test
 
+ShopLite and the framework share one settings file, `.env`, in the project folder (the one that contains `sample-app` and `unified-automation-framework`). Create it there:
+
 ```bash
-cd sample-app
-npm install
 cp .env.example .env
 ```
 
-Edit `sample-app/.env`:
+Edit `.env`:
 
 | Variable | Set to |
 |---|---|
@@ -41,6 +41,8 @@ Edit `sample-app/.env`:
 | everything else | Leave the defaults |
 
 ```bash
+cd sample-app
+npm install
 npm run start:local
 ```
 
@@ -62,15 +64,9 @@ Useful commands:
 cd unified-automation-framework
 npm install
 npx playwright install chromium firefox webkit
-cp .env.example .env
 ```
 
-Edit `unified-automation-framework/.env`. Most settings have working defaults for a local ShopLite. Only the database credentials are required:
-
-| Variable | Set to |
-|---|---|
-| `DB_USER`, `DB_PASSWORD` | The same values as in `sample-app/.env` |
-| `APP_LOG_FILE` | Leave as `../sample-app/logs/app.log` |
+There is nothing more to configure: the framework reads the same `.env` file as ShopLite.
 
 Every variable is described in `.env.example`. Real environment variables override the file. Never commit `.env`: it is git-ignored.
 

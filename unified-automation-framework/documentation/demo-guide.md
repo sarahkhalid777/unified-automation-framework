@@ -61,7 +61,7 @@ npm run demo:ui
 
 | Feature | Where to show it |
 |---|---|
-| Page objects | `src/app/shoplite/pages/login.page.ts` |
+| Page objects | `src/web/pages/login.page.ts` |
 | `beforeEach` hook and tags | `tests/web/auth.spec.ts` |
 | Test steps | WEB-AUTH-004 in `tests/web/auth.spec.ts` |
 | Soft assertions | WEB-PROD-003 in `tests/web/products.spec.ts` |

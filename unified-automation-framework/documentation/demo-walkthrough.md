@@ -84,7 +84,8 @@ reports/          created when tests run
 
 | Folder | What is inside |
 |---|---|
-| `src/app/shoplite` | Everything about our shop: pages, API addresses, database queries |
+| `src/web/pages` | The page objects: one class for each page of our website |
+| `src/app/shoplite` | The rest of our shop: API addresses, database queries, business rules |
 | `src/app/mydemoapp` | Everything about the Android app: its screens |
 | `src/fixtures` | Prepares things for the tests and cleans up |
 | `src/api` | Sends requests to any API |
@@ -96,7 +97,7 @@ reports/          created when tests run
 | `src/logging`, `src/reporting` | Logs and reports |
 | `src/core` | Small helpers: cleanup, waiting, errors |
 
-**Say:** "`src/app` knows our apps. The other folders are general, so they could be used for another project."
+**Say:** "`src/web` and `src/app` know our apps. The other folders are general, so they could be used for another project."
 
 ### Important single files
 
@@ -105,8 +106,8 @@ reports/          created when tests run
 | [package.json](../package.json) | All the `npm run ...` shortcuts |
 | [playwright.config.ts](../playwright.config.ts) | Browsers, folders, timeouts and reports |
 | [wdio.conf.ts](../wdio.conf.ts) | The same for mobile |
-| `.env` | Settings for this computer. It is not in Git because it can hold passwords |
-| [.env.example](../.env.example) | An example of `.env` without passwords |
+| `.env` (in the main `Automation-poc` folder) | All settings for the shop and the tests, in one place. It is not in Git because it holds passwords |
+| [.env.example](../../.env.example) | An example of `.env` without passwords |
 
 ---
 
@@ -119,7 +120,8 @@ Each layer uses only the one below it:
         |
 2. Fixtures         src/fixtures/              prepare and clean up
         |
-3. App helpers      src/app/shoplite/          pages, shopApi, database queries
+3. App helpers      src/web/pages/             page objects
+                    src/app/shoplite/          shopApi, database queries
         |
 4. General tools    src/api, src/database, src/mobile
         |
@@ -146,7 +148,7 @@ Each layer uses only the one below it:
 
 **One class for each page of the website.** The class knows where the buttons and boxes are. The test only says what to do.
 
-Open [login.page.ts](../src/app/shoplite/pages/login.page.ts):
+Open [login.page.ts](../src/web/pages/login.page.ts):
 
 ```ts
 export class LoginPage extends BasePage {
@@ -165,22 +167,22 @@ export class LoginPage extends BasePage {
 
 | Part | Meaning |
 |---|---|
-| `extends BasePage` | Inheritance. Every page gets `open()` and the header from [base.page.ts](../src/app/shoplite/pages/base.page.ts) |
+| `extends BasePage` | Inheritance. Every page gets `open()` and the header from [base.page.ts](../src/web/pages/base.page.ts) |
 | `getByTestId('login-email')` | Finds the element with `data-testid="login-email"` in the HTML |
 | `logIn(...)` | One action made of small steps |
 
-**All our pages**, in `src/app/shoplite/pages`:
+**All our pages**, in `src/web/pages`:
 
 | File | Page |
 |---|---|
-| [login.page.ts](../src/app/shoplite/pages/login.page.ts) | Login |
-| [products.page.ts](../src/app/shoplite/pages/products.page.ts) | Product list and search |
-| [product-detail.page.ts](../src/app/shoplite/pages/product-detail.page.ts) | One product |
-| [cart.page.ts](../src/app/shoplite/pages/cart.page.ts) | Cart |
-| [checkout.page.ts](../src/app/shoplite/pages/checkout.page.ts) | Checkout |
-| [confirmation.page.ts](../src/app/shoplite/pages/confirmation.page.ts) | Order placed |
-| [orders.page.ts](../src/app/shoplite/pages/orders.page.ts) | Order history |
-| [site-header.ts](../src/app/shoplite/pages/site-header.ts) | The top bar, shared by all pages |
+| [login.page.ts](../src/web/pages/login.page.ts) | Login |
+| [products.page.ts](../src/web/pages/products.page.ts) | Product list and search |
+| [product-detail.page.ts](../src/web/pages/product-detail.page.ts) | One product |
+| [cart.page.ts](../src/web/pages/cart.page.ts) | Cart |
+| [checkout.page.ts](../src/web/pages/checkout.page.ts) | Checkout |
+| [confirmation.page.ts](../src/web/pages/confirmation.page.ts) | Order placed |
+| [orders.page.ts](../src/web/pages/orders.page.ts) | Order history |
+| [site-header.ts](../src/web/pages/site-header.ts) | The top bar, shared by all pages |
 
 **Mobile uses the same idea**, with one class for each screen, in `src/app/mydemoapp/screens`. Start with [login.screen.ts](../src/app/mydemoapp/screens/login.screen.ts).
 
@@ -450,7 +452,7 @@ This is how the project is maintained.
 
 | What changed | Where to fix it |
 |---|---|
-| A button or box on the website | Its file in `src/app/shoplite/pages` |
+| A button or box on the website | Its file in `src/web/pages` |
 | A screen in the Android app | Its file in `src/app/mydemoapp/screens` |
 | An API address | [shoplite-endpoints.ts](../src/app/shoplite/api/shoplite-endpoints.ts) |
 | The fields in an API response | The JSON files in `src/app/shoplite/api/schemas` |
@@ -460,7 +462,7 @@ This is how the project is maintained.
 
 ### Add a page
 
-1. Create the class in `src/app/shoplite/pages`, with `extends BasePage`.
+1. Create the class in `src/web/pages`, with `extends BasePage`.
 2. Add it to [web.fixtures.ts](../src/fixtures/web.fixtures.ts) in two places: the `WebFixtures` list and next to `loginPage`.
 3. Use its name in a test.
 

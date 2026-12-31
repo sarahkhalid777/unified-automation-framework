@@ -1,11 +1,11 @@
 import type { ShippingAddress } from '../../../data/builders/shipping-address.builder';
-import type { CartPage } from '../pages/cart.page';
+import type { CartPage } from '../../../web/pages/cart.page';
 import type { OrderNumber } from '../value-objects/order-number';
-import type { CheckoutPage } from '../pages/checkout.page';
-import type { ConfirmationPage } from '../pages/confirmation.page';
-import type { LoginPage } from '../pages/login.page';
-import type { ProductDetailPage } from '../pages/product-detail.page';
-import type { ProductsPage } from '../pages/products.page';
+import type { CheckoutPage } from '../../../web/pages/checkout.page';
+import type { ConfirmationPage } from '../../../web/pages/confirmation.page';
+import type { LoginPage } from '../../../web/pages/login.page';
+import type { ProductDetailPage } from '../../../web/pages/product-detail.page';
+import type { ProductsPage } from '../../../web/pages/products.page';
 
 export interface ShopperPages {
   login: LoginPage;

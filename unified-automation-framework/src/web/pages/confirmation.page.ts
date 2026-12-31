@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import { OrderNumber } from '../value-objects/order-number';
+import { OrderNumber } from '../../app/shoplite/value-objects/order-number';
 import { BasePage } from './base.page';
 
 export class ConfirmationPage extends BasePage {

@@ -1,1 +1,4 @@
 .tools/
+
+# The one settings file for the whole project. It holds passwords.
+.env

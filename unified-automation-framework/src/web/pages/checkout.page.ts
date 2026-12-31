@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import type { ShippingAddress } from '../../../data/builders/shipping-address.builder';
+import type { ShippingAddress } from '../../data/builders/shipping-address.builder';
 import { BasePage } from './base.page';
 
 export class CheckoutPage extends BasePage {

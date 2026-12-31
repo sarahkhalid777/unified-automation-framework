@@ -33,6 +33,11 @@ concurrency:
 env:
   TEST_ENV: ci
   FORCE_COLOR: '1'
+  # The only place where the GitHub Secrets are read. Every job below gets them from here.
+  # All other settings come from the .env file, which start-shoplite creates from .env.example.
+  DB_USER: ${{ secrets.CI_DB_USER }}
+  DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
+  JWT_SECRET: ${{ secrets.CI_JWT_SECRET }}
 
 defaults:
   run:
@@ -51,15 +56,11 @@ jobs:
       # Fail here with one clear message rather than in every test job with a database error.
       - name: Check repository secrets
         working-directory: .
-        env:
-          HAS_DB_USER: ${{ secrets.CI_DB_USER != '' }}
-          HAS_DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD != '' }}
-          HAS_JWT_SECRET: ${{ secrets.CI_JWT_SECRET != '' }}
         run: |
           missing=()
-          [ "$HAS_DB_USER" = true ] || missing+=(CI_DB_USER)
-          [ "$HAS_DB_PASSWORD" = true ] || missing+=(CI_DB_PASSWORD)
-          [ "$HAS_JWT_SECRET" = true ] || missing+=(CI_JWT_SECRET)
+          [ -n "$DB_USER" ] || missing+=(CI_DB_USER)
+          [ -n "$DB_PASSWORD" ] || missing+=(CI_DB_PASSWORD)
+          [ -n "$JWT_SECRET" ] || missing+=(CI_JWT_SECRET)
           if [ ${#missing[@]} -gt 0 ]; then
             echo "::error::Repository secrets not set: ${missing[*]}. See documentation/framework-guide/ci-cd.md."
             exit 1
@@ -91,27 +92,6 @@ jobs:
     if: ${{ github.event_name != 'push' }} # a push runs the web tests only
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:19-alpine
-        env:
-          POSTGRES_DB: shoplite
-          POSTGRES_USER: ${{ secrets.CI_DB_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      # ShopLite and the framework read the same names.
-      DB_HOST: localhost
-      DB_PORT: '5432'
-      DB_NAME: shoplite
-      DB_USER: ${{ secrets.CI_DB_USER }}
-      DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
-      JWT_SECRET: ${{ secrets.CI_JWT_SECRET }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-framework
@@ -122,8 +102,6 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: API, database and integration tests
-        env:
-          APP_LOG_FILE: ../sample-app/logs/app.log
         run: npx playwright test --project=api --project=database --project=integration
 
       - name: Summary
@@ -159,26 +137,6 @@ jobs:
       fail-fast: false
       matrix:
         browser: ${{ (github.event_name == 'workflow_dispatch' && inputs.browsers != 'all') && fromJSON(format('["{0}"]', inputs.browsers)) || fromJSON('["chromium","firefox","webkit"]') }}
-    services:
-      postgres:
-        image: postgres:19-alpine
-        env:
-          POSTGRES_DB: shoplite
-          POSTGRES_USER: ${{ secrets.CI_DB_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DB_HOST: localhost
-      DB_PORT: '5432'
-      DB_NAME: shoplite
-      DB_USER: ${{ secrets.CI_DB_USER }}
-      DB_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
-      JWT_SECRET: ${{ secrets.CI_JWT_SECRET }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-framework
@@ -188,8 +146,6 @@ jobs:
         run: npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: Web tests
-        env:
-          APP_LOG_FILE: ../sample-app/logs/app.log
         run: npx playwright test --project=${{ matrix.browser }}
 
       - name: Summary

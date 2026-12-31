@@ -13,10 +13,10 @@ Common problems, grouped by where they show up. The mobile and CI guides have th
 | Symptom | Cause | Fix |
 |---|---|---|
 | `Application under test is not healthy at http://localhost:3000/api/health. Start it first` and every other test "did not run" | ShopLite isn't running, or is on another port | Start it with `cd sample-app && npm run start:local`. Otherwise set `WEB_BASE_URL` / `API_BASE_URL` to where it runs |
-| `Missing required environment variable DB_PASSWORD` (or `DB_USER`, `DB_NAME`) | Database credentials aren't in `unified-automation-framework/.env` | Copy them from `sample-app/.env`. Database credentials deliberately have no defaults |
+| `Missing required environment variable DB_PASSWORD` (or `DB_USER`, `DB_NAME`) | Database credentials aren't in `.env` in the project folder | Copy `.env.example` to `.env` there and set them. Database credentials deliberately have no defaults |
 | `Environment variable X must be …, got "…"` | An invalid value in `.env`, such as a URL without `http://`, or `RETRIES=two` | Correct the named variable. `.env.example` documents each one |
-| `Missing required environment variable JWT_SECRET. See sample-app/.env.example.` when starting ShopLite | `sample-app/.env` is missing or incomplete | `cp .env.example .env` in `sample-app`, then set the values |
-| `EADDRINUSE :::3000` when starting ShopLite | Another ShopLite (or another app) is already on port 3000 | Stop it, or set `APP_PORT` in `sample-app/.env` and `WEB_BASE_URL` in the framework's `.env` |
+| `Missing required environment variable JWT_SECRET. Copy .env.example to .env…` when starting ShopLite | `.env` in the project folder is missing or incomplete | `cp .env.example .env` in the project folder, then set the values |
+| `EADDRINUSE :::3000` when starting ShopLite | Another ShopLite (or another app) is already on port 3000 | Stop it, or change `APP_PORT`, `WEB_BASE_URL`, `API_BASE_URL` and `HEALTHCHECK_URL` in `.env` |
 | `browserType.launch: Executable doesn't exist` | Playwright's browsers aren't installed for this Playwright version | `npx playwright install chromium firefox webkit` (add `--with-deps` on Linux) |
 | Test data setup is skipped: `Database credentials not set; skipping test data baseline` | No `DB_*` variables are set | Fine for web-only runs. Set the credentials to run the database and integration projects |
 
@@ -44,7 +44,7 @@ Common problems, grouped by where they show up. The mobile and CI guides have th
 | `Expected 200 from GET … -> 500 … correlation API-ORDER-001.ab12cd.3` | The server returned an unexpected status | Search the application log for the correlation ID: `grep "API-ORDER-001.ab12cd" ../sample-app/logs/app.log`. The test's `app-log.jsonl` attachment already has those lines |
 | `Body does not match https://schemas.shoplite.test/…: /items/0 must have required property 'sku'` | The response no longer matches its contract | Compare with `src/app/shoplite/api/schemas/`. Either the API broke its contract, or the schema needs updating to a deliberate change |
 | `ECONNRESET` on an API call | ShopLite closes idle connections after 5 seconds (defect SL-4 in the test plan) | The client already retries idempotent requests once. If it still happens, a POST was in flight. Fixing ShopLite's `keepAliveTimeout` removes it |
-| `password authentication failed for user …` | The framework's `DB_*` values don't match ShopLite's database | Use the same values as `sample-app/.env` |
+| `password authentication failed for user …` | `DB_USER` or `DB_PASSWORD` in `.env` was changed after the database was created | Put back the values the database was created with |
 | `Expected exactly one row, got 0: SELECT …` | A repository query found nothing. Usually the API call before it failed silently, or the data was cleaned up | Check the previous step's API exchange in `api-exchanges.json` |
 
 ## Reports

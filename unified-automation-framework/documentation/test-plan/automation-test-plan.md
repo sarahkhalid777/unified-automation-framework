@@ -240,5 +240,5 @@ Details: [mobile testing](../framework-guide/mobile-testing.md#findings-in-the-d
 | iOS not implemented | No coverage of iOS-specific behaviour | Out of scope by agreement. Capability factory and screen objects are the extension points |
 | Shared catalogue stock between parallel workers | Exact stock assertions would be flaky | "At most" assertions, a stock baseline before each run, and test-only products where an exact value matters |
 | Local runs depend on the machine staying awake | One mobile run took 71 minutes because the laptop went into Modern Standby | Documented in troubleshooting. CI runners don't sleep |
-| ShopLite is a purpose-built sample, not a production system | Real applications will need new page objects, endpoints, schemas and repositories | Everything ShopLite-specific is in `src/app/shoplite/`, and the generic layers don't import it |
+| ShopLite is a purpose-built sample, not a production system | Real applications will need new page objects, endpoints, schemas and repositories | Everything ShopLite-specific is in `src/web/pages/` and `src/app/shoplite/`, and the generic layers don't import it |
 | Node 24.19 on the development machine is below WebdriverIO 10's declared minimum (24.22.1) | Only engine warnings today, but could break | CI uses the newest Node 24. Upgrade the local Node |

@@ -28,7 +28,7 @@
     "demo:ui": "playwright test --ui",
     "demo:mobile": "wdio run wdio.conf.ts --spec tests/mobile/cart.spec.ts",
     "emulator": "node scripts/start-emulator.mjs",
-    "report:html": "playwright show-report reports/html",
+    "report:html": "playwright show-report reports/html --port 0",
     "demo:mobile-checkout": "wdio run wdio.conf.ts --spec tests/mobile/checkout.spec.ts",
     "report:allure": "allure generate reports/allure-results reports/allure-results-mobile --config allurerc.mjs --clean",
     "report:allure:open": "allure open reports/allure-report",

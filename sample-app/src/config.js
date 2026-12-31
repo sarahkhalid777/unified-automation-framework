@@ -1,13 +1,16 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+// One .env file for the whole project, in the folder above sample-app.
+dotenv.config({ path: path.resolve(appRoot, '..', '.env'), quiet: true });
+
 function required(name) {
   const value = process.env[name];
   if (value === undefined || value === '') {
-    throw new Error(`Missing required environment variable ${name}. See sample-app/.env.example.`);
+    throw new Error(`Missing required environment variable ${name}. Copy .env.example to .env in the project folder and set it.`);
   }
   return value;
 }

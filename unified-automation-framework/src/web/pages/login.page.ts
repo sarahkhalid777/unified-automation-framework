@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import { SESSION_STORAGE_KEYS } from '../business-rules';
+import { SESSION_STORAGE_KEYS } from '../../app/shoplite/business-rules';
 import { BasePage } from './base.page';
 
 export class LoginPage extends BasePage {
