@@ -65,9 +65,9 @@ Run from `sample-app/`:
 
 ## Continuous integration
 
-[`.github/workflows/tests.yml`](.github/workflows/tests.yml) runs on pull requests and pushes to `main`, every weekday at 02:30 UTC, and on demand from the Actions tab, where you can choose the browsers and whether to include Android.
+[`.github/workflows/tests.yml`](.github/workflows/tests.yml) runs on every push, on pull requests to `main`, every weekday at 02:30 UTC, and on demand from the Actions tab, where you can choose the browsers and whether to include Android.
 
-Static checks run first. The API/database/integration job, one web job per browser and the Android emulator job then run in parallel, each with its own PostgreSQL service. Their results are merged into one Allure report.
+Static checks run first. A push then runs only the web tests, with one job per browser. Pull requests, scheduled runs and manual runs also run the API/database/integration job, and the Android emulator job unless it is switched off in a manual run. The jobs run in parallel, and each web and API/database/integration job starts its own PostgreSQL container. The results are merged into one Allure report.
 
 The workflow needs three repository secrets: `CI_DB_USER`, `CI_DB_PASSWORD` and `CI_JWT_SECRET`. They are only used for the temporary database and application each job creates.
 

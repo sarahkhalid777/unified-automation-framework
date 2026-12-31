@@ -92,7 +92,7 @@ This plan describes what the POC automation suite tests, how, where, and when a 
 | Environment | Where | Application | Database | Mobile device |
 |---|---|---|---|---|
 | **Local** (`TEST_ENV=local`) | Windows 11, Node 24 | ShopLite `npm run start:local` on `localhost:3000` | PostgreSQL 19.0 started by ShopLite from npm binaries (`embedded-postgres`) | Android 14 emulator `poc-api34` (Pixel 6, x86_64, WHPX acceleration) |
-| **CI** (`TEST_ENV=ci`) | GitHub Actions `ubuntu-latest`, Node 24 | ShopLite started inside each job | `postgres:19-alpine` service container per job | Android 14 emulator (Pixel 6, x86_64, KVM) |
+| **CI** (`TEST_ENV=ci`) | GitHub Actions `ubuntu-latest`, Node 24 | ShopLite started inside each web and API/database/integration job | `postgres:19-alpine` container, started by the `start-shoplite` action in the same jobs | Android 14 emulator (Pixel 6, x86_64, KVM) |
 
 | Component | Version |
 |---|---|
